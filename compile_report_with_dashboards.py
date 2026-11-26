@@ -339,7 +339,7 @@ html_content = f"""<!DOCTYPE html>
       </div>
       <div>
         <span class="badge-prod">VELOOP PRODUCTION SPEC</span>
-        <span style="color: #0C4A6E; font-weight: 600; margin-left: 4px;">21 Deliverables • 15 Modules • 28 Events • Double-Entry Ledger</span>
+        <span style="color: #0C4A6E; font-weight: 600; margin-left: 4px;">21 Deliverables • 15 Modules • 35 Events • Double-Entry Ledger</span>
       </div>
     </div>
 
@@ -406,7 +406,7 @@ html_content = f"""<!DOCTYPE html>
         </tr>
         <tr>
           <td><strong>6. Align KPIs & event tracking with requirements</strong></td>
-          <td>Standardized 28 production event schemas (snake_case, idempotency keys, ISO-8601 timestamps) and aligned 32 business KPIs across retention, reward economy, and liquidity.</td>
+          <td>Standardized 35 production event schemas (snake_case, idempotency keys, ISO-8601 timestamps) and aligned 35 business KPIs across retention, reward economy, and liquidity.</td>
           <td><strong style="color: #16a34a;">✅ Verified</strong> (Tracking Plan & KPI Catalog)</td>
         </tr>
       </tbody>
@@ -590,10 +590,10 @@ html_content = f"""<!DOCTYPE html>
         <tr><td>DELIV-05</td><td>WP C</td><td>Earning & Reward Analytics</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>Reward Economy & Limits</td></tr>
         <tr><td>DELIV-06</td><td>WP D</td><td>Wallet & Withdrawal Analytics</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>Double-Entry Ledger & Escrow</td></tr>
         <tr><td>DELIV-07</td><td>WP E</td><td>Referral & Engagement Analytics</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>Attribution & K-Factor</td></tr>
-        <tr><td>DELIV-08</td><td>WP F</td><td>Production Event Tracking Plan</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>28 JSON Event Schemas</td></tr>
+        <tr><td>DELIV-08</td><td>WP F</td><td>Production Event Tracking Plan</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>35 JSON Event Schemas</td></tr>
         <tr><td>DELIV-09</td><td>WP G</td><td>VELOOP Data Dictionary</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>Column-level Semantic Specs</td></tr>
         <tr><td>DELIV-10</td><td>WP H</td><td>Logical Data Model & ERD</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>3NF Relational Schemas</td></tr>
-        <tr><td>DELIV-11</td><td>WP I</td><td>Executive KPI Catalogue</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>32 Standard Business Formulas</td></tr>
+        <tr><td>DELIV-11</td><td>WP I</td><td>Executive KPI Catalogue</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>35 Standard Business Formulas</td></tr>
         <tr><td>DELIV-12</td><td>WP J</td><td>Simulated Data Profiling Report</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>1,000 Profile Distributions</td></tr>
         <tr><td>DELIV-13</td><td>WP K</td><td>Data Quality Audit Report</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>5 Critical Ingestion Defects</td></tr>
         <tr><td>DELIV-14</td><td>WP L</td><td>Data Quality Control Framework</td><td><strong style="color: #16a34a;">✅ Verified</strong></td><td>dbt & Expectation Assertions</td></tr>

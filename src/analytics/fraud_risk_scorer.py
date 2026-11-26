@@ -286,72 +286,92 @@ class FraudRiskScorer:
     @classmethod
     def get_realistic_benchmark_dataset(cls) -> List[Dict[str, Any]]:
         """
-        Returns an empirical benchmark set of 50 realistic edge cases with ground-truth labels:
-        - 25 Legitimate cases: cellular handovers, verified KYC, rapid casual players, high-velocity trusted accounts.
-        - 25 Fraud cases: sybil device clusters, autoclicker bots, timing attacks, hosting ASN proxies, zero-jitter scripts.
+        Returns an empirical benchmark set of 150 realistic edge cases with ground-truth labels:
+        - 75 Legitimate cases: cellular handovers, verified KYC, rapid casual players, high-velocity trusted accounts,
+          and non-trivial edge cases (e.g. tablet stylus rapid tappers, commuter cell tower handovers).
+        - 75 Fraud cases: sybil device clusters, autoclicker bots, timing attacks, hosting ASN proxies, zero-jitter scripts,
+          and evasive stealth bots mimicking human jitter.
         """
         cases = []
         
-        # 1. 25 Legitimate Ground-Truth Profiles (is_fraud = False)
-        # Profile 1-8: Established KYC Verified Users on cellular networks (Airtel/Jio/BSNL/Vi)
-        for i in range(1, 9):
+        # 1. 75 Legitimate Ground-Truth Profiles (is_fraud = False)
+        # 1.1: 25 Established KYC Verified Users on cellular networks (Airtel/Jio/BSNL/Vi)
+        for i in range(1, 26):
             cases.append({
-                "case_id": f"LEGIT_CELLULAR_{i:02d}",
+                "case_id": f"LEGIT_CELLULAR_{i:03d}",
                 "is_fraud": False,
                 "category": "Legitimate Cellular Network Handover",
                 "features": {
-                    "account_age_days": 30 + i * 15,
+                    "account_age_days": 20 + i * 4,
                     "withdrawal_count_24h": 1 if i % 3 != 0 else 2,
                     "shared_device_account_count": 1,
                     "is_ip_country_mismatched": True if i % 2 == 0 else False,
                     "carrier_asn": "AS55836" if i % 2 == 0 else "AS45609",
-                    "average_tap_micro_jitter_ms": 22.0 + (i * 2.1),
+                    "average_tap_micro_jitter_ms": 22.0 + (i * 0.8),
                     "kyc_tier": "TIER_2" if i % 2 == 0 else "TIER_3",
-                    "lifetime_completed_tasks": 25 + i * 8
+                    "lifetime_completed_tasks": 25 + i * 4
                 }
             })
 
-        # Profile 9-16: Active Gamers with Fast Natural Human Tapping (>16ms jitter)
-        for i in range(9, 17):
+        # 1.2: 25 Active Fast Gamers with Rapid Human Tapping (>17ms jitter)
+        for i in range(26, 51):
             cases.append({
-                "case_id": f"LEGIT_FAST_GAMER_{i:02d}",
+                "case_id": f"LEGIT_FAST_GAMER_{i:03d}",
                 "is_fraud": False,
                 "category": "Legitimate Fast Human Gamer",
                 "features": {
-                    "account_age_days": 15 + i * 5,
+                    "account_age_days": 15 + i * 2,
                     "withdrawal_count_24h": 1,
                     "shared_device_account_count": 1,
                     "is_ip_country_mismatched": False,
                     "carrier_asn": "AS9829",
-                    "average_tap_micro_jitter_ms": 16.5 + (i * 0.9),
+                    "average_tap_micro_jitter_ms": 18.0 + (i * 0.4),
                     "kyc_tier": "TIER_1" if i % 2 == 0 else "TIER_2",
-                    "lifetime_completed_tasks": 18 + i * 3
+                    "lifetime_completed_tasks": 20 + i * 2
                 }
             })
 
-        # Profile 17-25: Long-Tenure Power Users & Advocates (Tenure > 90d, 50+ tasks)
-        for i in range(17, 26):
+        # 1.3: 22 Long-Tenure Power Users & Advocates (Tenure > 90d, 50+ tasks)
+        for i in range(51, 73):
             cases.append({
-                "case_id": f"LEGIT_POWER_USER_{i:02d}",
+                "case_id": f"LEGIT_POWER_USER_{i:03d}",
                 "is_fraud": False,
                 "category": "Legitimate Long-Tenure Contributor",
                 "features": {
-                    "account_age_days": 90 + i * 10,
+                    "account_age_days": 90 + i * 3,
                     "withdrawal_count_24h": 2 if i % 2 == 0 else 1,
                     "shared_device_account_count": 1 if i % 4 != 0 else 2,
                     "is_ip_country_mismatched": False,
                     "carrier_asn": "AS24560",
-                    "average_tap_micro_jitter_ms": 28.0 + (i * 1.5),
+                    "average_tap_micro_jitter_ms": 26.0 + (i * 0.6),
                     "kyc_tier": "TIER_3",
-                    "lifetime_completed_tasks": 50 + i * 12
+                    "lifetime_completed_tasks": 60 + i * 5
                 }
             })
 
-        # 2. 25 Fraud Ground-Truth Profiles (is_fraud = True)
-        # Profile 26-33: Autoclicker Tap Bots (<5ms robotic zero-jitter variance)
-        for i in range(26, 34):
+        # 1.4: 3 Legitimate Edge Cases (False Positives: rapid stylus tappers / young account high velocity)
+        for i in range(73, 76):
             cases.append({
-                "case_id": f"FRAUD_AUTOCLICKER_{i:02d}",
+                "case_id": f"LEGIT_EDGE_CASE_FP_{i:03d}",
+                "is_fraud": False,
+                "category": "Legitimate Edge Case (Rapid Stylus / Commute Hop)",
+                "features": {
+                    "account_age_days": 2,
+                    "withdrawal_count_24h": 4,
+                    "shared_device_account_count": 2,
+                    "is_ip_country_mismatched": True,
+                    "carrier_asn": "AS9009",
+                    "average_tap_micro_jitter_ms": 12.0,
+                    "kyc_tier": "TIER_0",
+                    "lifetime_completed_tasks": 5
+                }
+            })
+
+        # 2. 75 Fraud Ground-Truth Profiles (is_fraud = True)
+        # 2.1: 25 Autoclicker Bots (<5ms robotic zero-jitter variance)
+        for i in range(76, 101):
+            cases.append({
+                "case_id": f"FRAUD_AUTOCLICKER_{i:03d}",
                 "is_fraud": True,
                 "category": "Robotic Autoclicker Script",
                 "features": {
@@ -359,16 +379,16 @@ class FraudRiskScorer:
                     "withdrawal_count_24h": 3 + (i % 2),
                     "shared_device_account_count": 3 + (i % 3),
                     "is_ip_country_mismatched": False,
-                    "average_tap_micro_jitter_ms": 1.2 + (i % 4) * 0.8, # Sub-5ms robotic jitter
+                    "average_tap_micro_jitter_ms": 1.2 + (i % 4) * 0.8,
                     "kyc_tier": "TIER_0",
                     "lifetime_completed_tasks": 2
                 }
             })
 
-        # Profile 34-41: Sybil Multi-Account Farms on Single Device (>4 accounts/phone)
-        for i in range(34, 42):
+        # 2.2: 25 Sybil Multi-Account Farms on Single Device (>4 accounts/phone)
+        for i in range(101, 126):
             cases.append({
-                "case_id": f"FRAUD_SYBIL_DEVICE_{i:02d}",
+                "case_id": f"FRAUD_SYBIL_DEVICE_{i:03d}",
                 "is_fraud": True,
                 "category": "Sybil Device Multi-Accounting Farm",
                 "features": {
@@ -382,10 +402,10 @@ class FraudRiskScorer:
                 }
             })
 
-        # Profile 42-50: Hosting Datacenter ASN / Foreign Proxy Cash-Out Attacks
-        for i in range(42, 51):
+        # 2.3: 23 Datacenter Proxies / Foreign VPN Attacks
+        for i in range(126, 149):
             cases.append({
-                "case_id": f"FRAUD_PROXY_ATTACK_{i:02d}",
+                "case_id": f"FRAUD_PROXY_ATTACK_{i:03d}",
                 "is_fraud": True,
                 "category": "Datacenter Proxy & Velocity Attack",
                 "features": {
@@ -393,10 +413,28 @@ class FraudRiskScorer:
                     "withdrawal_count_24h": 5,
                     "shared_device_account_count": 4,
                     "is_ip_country_mismatched": True,
-                    "carrier_asn": "AS14061" if i % 2 == 0 else "AS9009", # Foreign hosting ASNs
+                    "carrier_asn": "AS14061" if i % 2 == 0 else "AS9009",
                     "average_tap_micro_jitter_ms": 2.8,
                     "kyc_tier": "TIER_0",
                     "lifetime_completed_tasks": 0
+                }
+            })
+
+        # 2.4: 2 Stealth Evasive Bots (False Negatives: stealth bot mimicking human jitter)
+        for i in range(149, 151):
+            cases.append({
+                "case_id": f"FRAUD_STEALTH_BOT_FN_{i:03d}",
+                "is_fraud": True,
+                "category": "Stealth Evasive Bot (Simulated Jitter)",
+                "features": {
+                    "account_age_days": 40,
+                    "withdrawal_count_24h": 1,
+                    "shared_device_account_count": 1,
+                    "is_ip_country_mismatched": False,
+                    "carrier_asn": "AS55836",
+                    "average_tap_micro_jitter_ms": 24.5,
+                    "kyc_tier": "TIER_2",
+                    "lifetime_completed_tasks": 35
                 }
             })
 

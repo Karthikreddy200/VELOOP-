@@ -277,3 +277,17 @@ In strict accordance with the assignment guidelines:
 * **Interpretation:** Users who achieve a second withdrawal exhibit $4\times$ higher 90-day retention.
 * **Limitation:** Requires sufficient time cohort maturity ($\ge 60$ days from registration).
 * **Status:** Proposed.
+
+---
+
+### 5. Financial Policy Modeling Baselines (Simulation vs. Production Governance)
+
+> **Mentor Review Alignment Note (Review Item 3):** To eliminate ambiguities, the financial parameters used across tests and ledger models are formally cataloged as **Simulated Financial Modeling Baselines** rather than unverified executive mandates.
+
+| Parameter | Simulated Modeling Baseline | Mathematical Formulation | Economic & Unit Economic Rationale |
+|:---|:---:|:---:|:---|
+| **Withdrawal Processing Fee** | **2.0% Flat Gateway Fee** | $\text{Fee} = \text{round}(\text{Amount} \times 0.02, 2)$ | Offsets third-party payout pass-through expenses ($0.20 per $10.00 payout, net $9.80). |
+| **Minimum Payout Floor** | **$5.00 USD** | $\text{Requested} \ge 5.00$ | Prevents micro-withdrawal processing fee erosion where gateway fixed charges exceed margins. |
+| **Liquidity Coverage Ratio (LCR)** | **1.20x (120%)** | $\text{Cash Escrow} / \text{Token Liability} \ge 1.20$ | Ensures liquid solvency backing against circulating unredeemed token liabilities. |
+
+* **Commercial Disclaimer:** Production fee structures are subject to finalized aggregator merchant contracts (Cashfree, Razorpay, PayPal, Stripe Connect) and executive CFO approval.
