@@ -63,9 +63,53 @@ Every event emitted into the VELOOP telemetry pipeline wraps its specific proper
 
 ---
 
-### 4. Master Engineering Event Catalogue (32 Standard Events)
+### 4. Master Engineering Event Catalogue (35 Official Production Events)
 
-Below is the definitive catalog covering the 7 core domains: Account & Auth, Tasks & Earning, Rewards, Daily & Gamification, Referrals, Wallet, and Withdrawals.
+> **Inconsistency Resolution Note (Mentor Review Item 1):** Early prototype specifications referenced 32 events. In Phase 3 engineering validation, the catalog was expanded and finalized to **35 official production events** across 7 operational domains. The additions cover: (1) dedicated passive mining lifecycle telemetry (`mining_session_started`, `mining_session_stopped`, `mining_reward_claimed`), (2) compliance & risk transitions (`kyc_tier_updated`, `withdrawal_aml_checked`), and (3) automated clickstream anti-bot tracking (`tap_action_recorded`). All 35 events are strictly enforced by `EventSchemaValidator` in `src/ingestion/event_streaming_engine.py`.
+
+#### Master Taxonomy Matrix (35 Production Events across 7 Domains)
+
+| Domain # | Functional Domain | Event Name | Ingestion Source | Validation Latency SLA | Core Payload Summary |
+|:---|:---|:---|:---|:---|:---|
+| **1** | **Account & Auth** | `user_registered` | Backend Auth Service | < 50ms | `acquisition_source`, `channel`, `referral_code` |
+| **1** | **Account & Auth** | `user_logged_in` | Backend Auth Service | < 50ms | `auth_method`, `session_id`, `is_first_login` |
+| **1** | **Account & Auth** | `user_logged_out` | Frontend / API Gateway | < 100ms | `logout_reason`, `session_duration_seconds` |
+| **1** | **Account & Auth** | `kyc_tier_updated` | Identity Microservice | < 200ms | `old_tier`, `new_tier`, `verification_doc_type` |
+| **1** | **Account & Auth** | `account_suspended` | Risk Engine / SecOps | < 50ms | `suspension_reason`, `appeal_eligible_flag` |
+| **2** | **Tasks & Earning** | `task_viewed` | Mobile Client UI | < 250ms | `task_id`, `category`, `reward_xp` |
+| **2** | **Tasks & Earning** | `task_started` | Mobile Client UI | < 150ms | `task_id`, `session_id`, `start_timestamp` |
+| **2** | **Tasks & Earning** | `task_completed` | Task Verification Svc | < 100ms | `task_id`, `duration_sec`, `proof_token` |
+| **2** | **Tasks & Earning** | `task_abandoned` | Mobile Client UI | < 250ms | `task_id`, `dropoff_stage`, `seconds_elapsed` |
+| **2** | **Tasks & Earning** | `task_failed` | Task Verification Svc | < 150ms | `task_id`, `error_code`, `failure_reason` |
+| **2** | **Tasks & Earning** | `tap_action_recorded` | Telemetry SDK | < 100ms | `tap_cadence_hz`, `micro_jitter_ms`, `bot_flag` |
+| **3** | **Ads & Media** | `ad_watch_started` | Ad Mediation SDK | < 150ms | `ad_unit_id`, `network_partner`, `placement` |
+| **3** | **Ads & Media** | `ad_watch_completed` | Ad Mediation SDK | < 100ms | `ad_unit_id`, `duration_sec` (>=28s), `reward_id` |
+| **3** | **Ads & Media** | `ad_watch_failed` | Ad Mediation SDK | < 200ms | `ad_unit_id`, `error_code`, `playhead_sec` |
+| **4** | **Passive Mining** | `mining_session_started` | Mining Worker Svc | < 200ms | `session_id`, `hashrate_mhz`, `allocated_xp` |
+| **4** | **Passive Mining** | `mining_session_stopped` | Mining Worker Svc | < 200ms | `session_id`, `elapsed_seconds`, `reason` |
+| **4** | **Passive Mining** | `mining_reward_claimed` | Mining Worker Svc | < 100ms | `session_id`, `claimed_tokens`, `multiplier` |
+| **5** | **Gamification** | `daily_reward_claimed` | Gamification Svc | < 100ms | `streak_day_count`, `xp_granted`, `is_milestone`|
+| **5** | **Gamification** | `daily_streak_incremented`| Gamification Svc | < 100ms | `previous_streak`, `current_streak` |
+| **5** | **Gamification** | `spin_wheel_initiated` | Gamification UI | < 150ms | `ticket_cost`, `spin_nonce` |
+| **5** | **Gamification** | `spin_wheel_rewarded` | Gamification Svc | < 100ms | `slot_index`, `reward_type`, `reward_amount` |
+| **5** | **Gamification** | `badge_unlocked` | Gamification Svc | < 200ms | `badge_id`, `tier`, `achievement_name` |
+| **5** | **Gamification** | `level_up_achieved` | Gamification Svc | < 200ms | `old_level`, `new_level`, `unlock_perk` |
+| **6** | **Referral Loops** | `referral_invite_sent` | Mobile Client UI | < 250ms | `referral_code`, `share_medium` (WhatsApp/SMS)|
+| **6** | **Referral Loops** | `referral_link_clicked` | Deep Link Gateway | < 100ms | `referral_code`, `device_fp`, `landing_path` |
+| **6** | **Referral Loops** | `referral_account_created`| Auth Service | < 100ms | `referee_id`, `referrer_id`, `attribution_type`|
+| **6** | **Referral Loops** | `referral_milestone_unlocked`| Referral Engine | < 150ms | `referrer_id`, `milestone_count`, `bonus_xp` |
+| **6** | **Referral Loops** | `referral_reward_claimed`| Referral Engine | < 100ms | `referrer_id`, `reward_usd`, `batch_id` |
+| **7** | **Wallet & Financials**| `wallet_balance_credited`| Double-Entry Ledger | < 50ms | `transaction_id`, `amount_cents`, `source_type`|
+| **7** | **Wallet & Financials**| `wallet_balance_debited` | Double-Entry Ledger | < 50ms | `transaction_id`, `amount_cents`, `reason` |
+| **7** | **Wallet & Financials**| `withdrawal_requested` | Cashout Microservice | < 50ms | `withdrawal_id`, `requested_cents`, `rail` |
+| **7** | **Wallet & Financials**| `withdrawal_kyc_validated`| Compliance Service | < 150ms | `withdrawal_id`, `kyc_pass_flag`, `risk_score` |
+| **7** | **Wallet & Financials**| `withdrawal_aml_checked` | Compliance Service | < 150ms | `withdrawal_id`, `sanction_check_pass` |
+| **7** | **Wallet & Financials**| `withdrawal_approved` | Financial Risk Engine| < 100ms | `withdrawal_id`, `fee_cents`, `disbursed_cents`|
+| **7** | **Wallet & Financials**| `withdrawal_rejected` | Financial Risk Engine| < 100ms | `withdrawal_id`, `rejection_reason_code` |
+
+---
+
+Below is the definitive catalog covering the 7 core domains: Account & Auth, Tasks & Earning, Ads & Media, Passive Mining, Gamification, Referrals, and Wallet & Financials.
 
 ---
 

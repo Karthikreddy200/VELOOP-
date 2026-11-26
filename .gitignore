@@ -16,6 +16,14 @@ Thumbs.db
 
 # Archives
 *.zip
+*.tar.gz
+
+# Video and rendered frames (stored on Desktop/artifacts)
+*.mp4
+ref_timeline/
+sample_ref_frames/
+test_scenes/
+test_frame_1080p.png
 
 # IDE
 .vscode/

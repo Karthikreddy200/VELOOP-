@@ -15,21 +15,22 @@ import hashlib
 from datetime import datetime, timezone, timedelta
 from typing import Dict, List, Optional, Tuple, Any
 
-# 28 Official VELOOP Production Events (from Work Package F Taxonomy)
+# 35 Official VELOOP Production Events (from Work Package F Master Taxonomy)
 VALID_PRODUCTION_EVENTS = {
-    # Account & Auth
-    "user_registered", "user_logged_in", "kyc_tier_updated", "account_suspended",
-    # Earning Mechanics
-    "ad_watch_started", "ad_watch_completed", "tap_action_recorded", "mining_session_started",
-    "mining_reward_claimed", "spin_wheel_initiated", "spin_wheel_rewarded",
-    # Gamification & Habits
-    "daily_streak_incremented", "mission_assigned", "mission_completed", "badge_unlocked", "level_up_achieved",
-    # Referral Loops (WP E)
-    "referral_invite_sent", "referral_link_clicked", "referral_account_created", "referral_milestone_unlocked",
-    # Wallet & Financials (WP D)
-    "wallet_balance_credited", "wallet_balance_debited", "withdrawal_requested",
-    "withdrawal_kyc_validated", "withdrawal_aml_checked", "withdrawal_approved",
-    "withdrawal_rejected", "withdrawal_gateway_dispatched"
+    # 1. Account & Auth (5 events)
+    "user_registered", "user_logged_in", "user_logged_out", "kyc_tier_updated", "account_suspended",
+    # 2. Tasks & Earning (6 events)
+    "task_viewed", "task_started", "task_completed", "task_abandoned", "task_failed", "tap_action_recorded",
+    # 3. Ads & Media (3 events)
+    "ad_watch_started", "ad_watch_completed", "ad_watch_failed",
+    # 4. Passive Mining & Staking (3 events)
+    "mining_session_started", "mining_session_stopped", "mining_reward_claimed",
+    # 5. Gamification & Habits (6 events)
+    "daily_reward_claimed", "daily_streak_incremented", "spin_wheel_initiated", "spin_wheel_rewarded", "badge_unlocked", "level_up_achieved",
+    # 6. Referral Loops (5 events)
+    "referral_invite_sent", "referral_link_clicked", "referral_account_created", "referral_milestone_unlocked", "referral_reward_claimed",
+    # 7. Wallet & Financials (7 events)
+    "wallet_balance_credited", "wallet_balance_debited", "withdrawal_requested", "withdrawal_kyc_validated", "withdrawal_aml_checked", "withdrawal_approved", "withdrawal_rejected"
 }
 
 class IngestionValidationError(Exception):
@@ -58,7 +59,7 @@ class EventSchemaValidator:
         # Event Name Taxonomy Check
         event_name = event["event_name"]
         if event_name not in VALID_PRODUCTION_EVENTS:
-            return False, f"Invalid event_name '{event_name}'. Must conform to 28 official VELOOP production events."
+            return False, f"Invalid event_name '{event_name}'. Must conform to 35 official VELOOP production events."
 
         # User ID check
         if not event["user_id"] or not isinstance(event["user_id"], str):

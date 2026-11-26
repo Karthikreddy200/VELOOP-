@@ -22,7 +22,13 @@ try:
         record_persistent_transaction,
         fetch_persisted_ledger,
         compute_persisted_account_balances,
-        DuplicateTransactionError
+        process_withdrawal_with_balance_check,
+        reverse_transaction,
+        get_user_account_balance,
+        DuplicateTransactionError,
+        InsufficientFundsError,
+        TransactionAlreadyReversedError,
+        TransactionNotFoundError
     )
 except (ImportError, ModuleNotFoundError):
     from analytics.fraud_risk_scorer import FraudRiskScorer, FraudAppealManager
@@ -32,7 +38,13 @@ except (ImportError, ModuleNotFoundError):
         record_persistent_transaction,
         fetch_persisted_ledger,
         compute_persisted_account_balances,
-        DuplicateTransactionError
+        process_withdrawal_with_balance_check,
+        reverse_transaction,
+        get_user_account_balance,
+        DuplicateTransactionError,
+        InsufficientFundsError,
+        TransactionAlreadyReversedError,
+        TransactionNotFoundError
     )
 
 
@@ -1024,18 +1036,15 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                 remaining_xp = current_xp - debited_xp
                 wd_id = f"wd_audit_{abs(hash(selected_user)) % 90000 + 10000}_{int(time.time()*1000) % 100000}"
                 
-                # Persist atomically as balanced multi-line double entry to SQLite
+                # Persist atomically as balanced multi-line double entry to SQLite with atomic balance check
                 try:
-                    wd_res = record_double_entry_transaction(
+                    wd_res = process_withdrawal_with_balance_check(
                         transaction_id=wd_id,
                         user_id=selected_user,
-                        event_type="CASH_OUT_WITHDRAWAL",
-                        description=f"Withdrawal via {payout_method}",
-                        debit_lines=[("2010_USER_WALLET_LIABILITY", withdraw_amount)],
-                        credit_lines=[
-                            ("1020_PAYMENT_GATEWAY_SETTLEMENT", net_payout),
-                            ("4010_GATEWAY_FEE_MARGIN", fee)
-                        ]
+                        amount_usd=withdraw_amount,
+                        payout_rail=payout_method,
+                        fee_usd=fee,
+                        description=f"Withdrawal via {payout_method}"
                     )
                     
                     st.warning("🔄 **Step 1:** State `REQUESTED` → Balance placed into Escrow Hold.")
@@ -1060,6 +1069,8 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                         "persistence": "COMMITTED_SQLITE_ACID",
                         "status": "SETTLED_COMPLETED"
                     })
+                except InsufficientFundsError as ife:
+                    st.error(f"❌ **Overdraft Rejected by Ledger:** {ife}. User cannot withdraw more than their net posted ledger balance.")
                 except DuplicateTransactionError as de:
                     st.error(f"❌ **Duplicate Withdrawal Rejected:** {de}")
 
@@ -1083,6 +1094,43 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
         st.dataframe(pd.DataFrame(persisted_rows), use_container_width=True)
     else:
         st.info("💡 Click 'Commit Credit' or 'Process Validated Withdrawal' above to record a live persistent transaction.")
+
+    st.markdown("---")
+    st.subheader("🔄 2.1 Compensating Reversal & Atomic Rollback Engine (`reverse_transaction`)")
+    st.caption("Demonstrating strict immutable double-entry accounting reversals: original entries are never deleted or modified; instead, an atomic compensating journal entry is posted with inverted debit/credit lines, maintaining exact $0.0000 net variance.")
+    
+    rev_col1, rev_col2 = st.columns([2, 1])
+    with rev_col1:
+        default_tx = persisted_rows[0]['transaction_id'] if persisted_rows else "tx_cred_example"
+        rev_tx_id = st.text_input("Transaction ID to Reverse:", value=default_tx)
+        rev_reason = st.text_input("Reversal Reason Code:", value="CHARGEBACK_BANK_GATEWAY_REVERSAL")
+    with rev_col2:
+        st.write("")
+        st.write("")
+        if st.button("⏪ Post Compensating Reversal"):
+            try:
+                import time
+                new_rev_id = f"rev_{rev_tx_id}_{int(time.time()*1000) % 10000}"
+                rev_res = reverse_transaction(
+                    original_transaction_id=rev_tx_id,
+                    reversal_transaction_id=new_rev_id,
+                    reason=rev_reason
+                )
+                st.success(f"✅ **Compensating Reversal Posted!** Reversal ID: `{new_rev_id}`. Original marked `REVERSED`.")
+                st.json({
+                    "original_transaction_id": rev_tx_id,
+                    "reversal_transaction_id": new_rev_id,
+                    "event_type": "TRANSACTION_REVERSAL",
+                    "lines_posted": len(rev_res["reversal_entry"]["lines"]),
+                    "variance_guarantee": "$0.0000 USD Net Variance",
+                    "status": "SETTLED_REVERSED"
+                })
+            except TransactionAlreadyReversedError as tare:
+                st.error(f"❌ **Duplicate Reversal Blocked:** {tare}")
+            except TransactionNotFoundError as tnfe:
+                st.error(f"❌ **Transaction Not Found:** {tnfe}")
+            except Exception as ex:
+                st.error(f"❌ **Reversal Error:** {ex}")
 
     st.markdown("---")
     st.subheader("🛡️ 3. Multi-Factor Withdrawal Fraud Risk Scorer (Machine Learning & Heuristic Model)")
@@ -1163,7 +1211,7 @@ elif menu == "📑 7. 21 Deliverables Verification Matrix":
     with c3:
         st.metric("Work Packages", "Packages A–T", "Full Coverage")
     with c4:
-        st.metric("Automated Tests", "38/38 Passed", "Zero Defect (100%)")
+        st.metric("Automated Tests", "42/42 Passed", "Zero Defect (100%)")
         
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
         "📋 21 Deliverables Register",
@@ -1191,7 +1239,7 @@ elif menu == "📑 7. 21 Deliverables Verification Matrix":
             {"ID": "DELIV-05", "Work Package": "WP C", "Deliverable Title": "Earning & Reward Analytics Spec", "Status": "✅ Verified", "Core Artifact": "work_package_c_earning_reward_analytics.md", "Specification Focus": "Reward economy integrity & anti-farming limits"},
             {"ID": "DELIV-06", "Work Package": "WP D", "Deliverable Title": "Wallet & Withdrawal Analytics", "Status": "✅ Verified", "Core Artifact": "work_package_d_wallet_withdrawal_analytics.md", "Specification Focus": "Double-entry financial ledger & escrow hold logic"},
             {"ID": "DELIV-07", "Work Package": "WP E", "Deliverable Title": "Referral & Engagement Analytics", "Status": "✅ Verified", "Core Artifact": "work_package_e_referral_engagement_analytics.md", "Specification Focus": "Attribution funnels, K-factor, and viral coefficient"},
-            {"ID": "DELIV-08", "Work Package": "WP F", "Deliverable Title": "Production Event Tracking Plan", "Status": "✅ Verified", "Core Artifact": "work_package_f_production_event_tracking_plan.md", "Specification Focus": "28 standardized JSON schemas with payloads"},
+            {"ID": "DELIV-08", "Work Package": "WP F", "Deliverable Title": "Production Event Tracking Plan", "Status": "✅ Verified", "Core Artifact": "work_package_f_production_event_tracking_plan.md", "Specification Focus": "35 standardized JSON schemas across 7 domains"},
             {"ID": "DELIV-09", "Work Package": "WP G", "Deliverable Title": "VELOOP Data Dictionary", "Status": "✅ Verified", "Core Artifact": "work_package_g_data_dictionary.md", "Specification Focus": "Complete column-level semantic definitions (85 fields)"},
             {"ID": "DELIV-10", "Work Package": "WP H", "Deliverable Title": "Logical Data Model & ER Diagram", "Status": "✅ Verified", "Core Artifact": "work_package_h_logical_data_model.md", "Specification Focus": "Relational entity diagrams (1NF to 3NF standards)"},
             {"ID": "DELIV-11", "Work Package": "WP I", "Deliverable Title": "Executive KPI Catalogue", "Status": "✅ Verified", "Core Artifact": "work_package_i_kpi_catalogue.md", "Specification Focus": "35 standardized business formulas & metrics"},
@@ -1433,7 +1481,7 @@ WHERE row_num = 1;
         
         b1, b2, b3, b4 = st.columns(4)
         with b1:
-            st.metric("Model Accuracy", f"{eval_metrics['metrics']['accuracy']*100:.1f}%", "9/10 Correct")
+            st.metric("Model Accuracy", f"{eval_metrics['metrics']['accuracy']*100:.1f}%", f"{len(bench_data)} Ground-Truth Cases")
         with b2:
             st.metric("Recall (Sensitivity)", f"{eval_metrics['metrics']['recall_sensitivity']*100:.1f}%", "Zero Fraud Missed")
         with b3:
@@ -1469,7 +1517,7 @@ WHERE row_num = 1;
         ```mermaid
         flowchart LR
             A["Mobile App SDK Telemetry"] -->|HTTPS POST| B["Cloud PubSub / Kafka Stream"]
-            B --> C["Event Streaming Validator (Enforces 28 Schemas)"]
+            B --> C["Event Streaming Validator (Enforces 35 Schemas)"]
             C -->|Valid| D["Snowflake / BigQuery Bronze Tables"]
             C -->|Invalid| DLQ["Dead Letter Queue (DLQ)"]
             D -->|Scheduled dbt DAGs| E["Silver Marts (Cleaned & Masked)"]

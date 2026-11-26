@@ -32,6 +32,24 @@ class InvalidPrecisionError(LedgerError):
     """Raised when a monetary amount cannot be accurately represented in integer subunits."""
     pass
 
+class TransactionNotFoundError(LedgerError):
+    """Raised when a referenced transaction does not exist in the ledger."""
+    pass
+
+class TransactionAlreadyReversedError(LedgerError):
+    """Raised when attempting to reverse a transaction that has already been reversed."""
+    pass
+
+class InsufficientFundsError(LedgerError):
+    """Raised when a withdrawal attempt exceeds the user's available posted balance."""
+    def __init__(self, user_id: str, available_usd: float, requested_usd: float):
+        super().__init__(
+            f"Insufficient funds for user '{user_id}': Available ${available_usd:.2f} < Requested ${requested_usd:.2f}."
+        )
+        self.user_id = user_id
+        self.available_usd = available_usd
+        self.requested_usd = requested_usd
+
 
 def get_db_connection(timeout: float = 30.0) -> sqlite3.Connection:
     """Initializes and returns a SQLite connection with WAL mode and row factory."""
@@ -355,3 +373,217 @@ def compute_persisted_account_balances() -> Dict[str, Any]:
         }
     finally:
         conn.close()
+
+
+def get_user_account_balance(
+    user_id: str, 
+    account_number: str = "2010_USER_WALLET_LIABILITY"
+) -> Dict[str, Any]:
+    """
+    Computes a user's posted available balance directly from double-entry accounting records.
+    For liability accounts (2010_USER_WALLET_LIABILITY):
+    Balance = Credits (rewards earned) - Debits (payouts/redemptions).
+    """
+    init_persistent_ledger()
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute("""
+            SELECT 
+                COALESCE(SUM(CASE WHEN jel.entry_type = 'CREDIT' THEN jel.amount_cents ELSE 0 END), 0) AS total_credits_cents,
+                COALESCE(SUM(CASE WHEN jel.entry_type = 'DEBIT' THEN jel.amount_cents ELSE 0 END), 0) AS total_debits_cents
+            FROM journal_entry_lines jel
+            JOIN journal_entries je ON jel.entry_id = je.entry_id
+            WHERE je.user_id = ? AND jel.account_number = ? AND je.status != 'REVERSED';
+        """, (user_id, account_number))
+        row = cursor.fetchone()
+        credits_cents = row["total_credits_cents"]
+        debits_cents = row["total_debits_cents"]
+        net_cents = credits_cents - debits_cents
+
+        return {
+            "user_id": user_id,
+            "account_number": account_number,
+            "credits_cents": credits_cents,
+            "debits_cents": debits_cents,
+            "available_cents": net_cents,
+            "available_usd": round(float(Decimal(net_cents) / 100), 2)
+        }
+    finally:
+        conn.close()
+
+
+def process_withdrawal_with_balance_check(
+    transaction_id: str,
+    user_id: str,
+    amount_usd: float | Decimal | str,
+    withdrawal_account: str = "1020_CASH_ESCROW_OR_PAYOUT",
+    liability_account: str = "2010_USER_WALLET_LIABILITY",
+    description: str = "User withdrawal payout request"
+) -> Dict[str, Any]:
+    """
+    Atomically checks user posted balance before committing a withdrawal.
+    Prevents overdraft, double spending, and race conditions under concurrent withdrawal requests.
+    Raises InsufficientFundsError if available balance < requested amount.
+    """
+    init_persistent_ledger()
+    cents_requested = to_cents(amount_usd)
+    if cents_requested <= 0:
+        raise InvalidPrecisionError(f"Withdrawal amount must be strictly positive: {amount_usd}")
+
+    with _LOCK:
+        conn = get_db_connection()
+        try:
+            with conn:
+                # 1. Check current posted balance inside transaction lock
+                cursor = conn.execute("""
+                    SELECT 
+                        COALESCE(SUM(CASE WHEN jel.entry_type = 'CREDIT' THEN jel.amount_cents ELSE 0 END), 0) AS credits_cents,
+                        COALESCE(SUM(CASE WHEN jel.entry_type = 'DEBIT' THEN jel.amount_cents ELSE 0 END), 0) AS debits_cents
+                    FROM journal_entry_lines jel
+                    JOIN journal_entries je ON jel.entry_id = je.entry_id
+                    WHERE je.user_id = ? AND jel.account_number = ? AND je.status != 'REVERSED';
+                """, (user_id, liability_account))
+                row = cursor.fetchone()
+                available_cents = row["credits_cents"] - row["debits_cents"]
+                available_usd = float(Decimal(available_cents) / 100)
+                requested_usd = float(Decimal(cents_requested) / 100)
+
+                if available_cents < cents_requested:
+                    raise InsufficientFundsError(user_id, available_usd, requested_usd)
+
+                # 2. Check duplicate transaction ID
+                c_check = conn.execute("SELECT 1 FROM journal_entries WHERE transaction_id = ?;", (transaction_id,))
+                if c_check.fetchone():
+                    raise DuplicateTransactionError(f"Transaction ID '{transaction_id}' already exists in ledger.")
+
+                # 3. Post double-entry transaction: Debit Liability, Credit Cash/Escrow
+                entry_id = f"je_{abs(hash(transaction_id)) % 10000000:07d}"
+                ts = datetime.now(timezone.utc).isoformat()
+
+                conn.execute("""
+                    INSERT INTO journal_entries (
+                        entry_id, transaction_id, user_id, event_type, description, currency_unit, status, created_at
+                    ) VALUES (?, ?, ?, 'WITHDRAWAL_PAID', ?, 'USD', 'POSTED', ?)
+                """, (entry_id, transaction_id, user_id, description, ts))
+
+                # Debit Line: Decreases liability
+                conn.execute("""
+                    INSERT INTO journal_entry_lines (
+                        line_id, entry_id, account_number, entry_type, amount_cents, amount_usd, created_at
+                    ) VALUES (?, ?, ?, 'DEBIT', ?, ?, ?)
+                """, (f"{entry_id}_D1", entry_id, liability_account, cents_requested, f"{requested_usd:.2f}", ts))
+
+                # Credit Line: Decreases cash asset / increases escrow
+                conn.execute("""
+                    INSERT INTO journal_entry_lines (
+                        line_id, entry_id, account_number, entry_type, amount_cents, amount_usd, created_at
+                    ) VALUES (?, ?, ?, 'CREDIT', ?, ?, ?)
+                """, (f"{entry_id}_C1", entry_id, withdrawal_account, cents_requested, f"{requested_usd:.2f}", ts))
+
+                remaining_cents = available_cents - cents_requested
+                return {
+                    "success": True,
+                    "entry_id": entry_id,
+                    "transaction_id": transaction_id,
+                    "user_id": user_id,
+                    "withdrawn_usd": requested_usd,
+                    "remaining_balance_usd": round(float(Decimal(remaining_cents) / 100), 2),
+                    "status": "POSTED",
+                    "timestamp": ts
+                }
+        finally:
+            conn.close()
+
+
+def reverse_transaction(
+    original_transaction_id: str,
+    reversal_transaction_id: str,
+    reason: str = "Administrative correction or fraud cancellation"
+) -> Dict[str, Any]:
+    """
+    Executes a formal accounting reversal for an existing posted journal entry.
+    Strictly preserves immutable audit trail:
+    1. Verifies original transaction exists and is not already reversed.
+    2. Marks original journal entry status as 'REVERSED'.
+    3. Posts an atomic compensating journal entry with inverted debit and credit lines.
+    4. Guarantees zero variance: Sum(Debits) - Sum(Credits) == 0 across all history.
+    """
+    init_persistent_ledger()
+    with _LOCK:
+        conn = get_db_connection()
+        try:
+            with conn:
+                # 1. Fetch original entry
+                c_orig = conn.execute("""
+                    SELECT entry_id, user_id, event_type, description, status 
+                    FROM journal_entries 
+                    WHERE transaction_id = ?;
+                """, (original_transaction_id,))
+                orig_row = c_orig.fetchone()
+                if not orig_row:
+                    raise TransactionNotFoundError(f"Original transaction '{original_transaction_id}' not found.")
+
+                if orig_row["status"] == "REVERSED":
+                    raise TransactionAlreadyReversedError(f"Transaction '{original_transaction_id}' has already been reversed.")
+
+                orig_entry_id = orig_row["entry_id"]
+                user_id = orig_row["user_id"]
+
+                # 2. Fetch original lines
+                c_lines = conn.execute("""
+                    SELECT account_number, entry_type, amount_cents, amount_usd 
+                    FROM journal_entry_lines 
+                    WHERE entry_id = ?;
+                """, (orig_entry_id,))
+                lines = c_lines.fetchall()
+                if not lines:
+                    raise LedgerError(f"No journal entry lines found for entry '{orig_entry_id}'.")
+
+                # 3. Verify reversal transaction ID doesn't already exist
+                c_rev_check = conn.execute("SELECT 1 FROM journal_entries WHERE transaction_id = ?;", (reversal_transaction_id,))
+                if c_rev_check.fetchone():
+                    raise DuplicateTransactionError(f"Reversal transaction ID '{reversal_transaction_id}' already exists.")
+
+                # 4. Mark original as REVERSED
+                conn.execute("UPDATE journal_entries SET status = 'REVERSED' WHERE entry_id = ?;", (orig_entry_id,))
+
+                # 5. Insert Reversal Journal Entry
+                rev_entry_id = f"je_rev_{abs(hash(reversal_transaction_id)) % 10000000:07d}"
+                ts = datetime.now(timezone.utc).isoformat()
+                rev_desc = f"REVERSAL of [{original_transaction_id}]: {reason}"
+
+                conn.execute("""
+                    INSERT INTO journal_entries (
+                        entry_id, transaction_id, user_id, event_type, description, currency_unit, status, created_at
+                    ) VALUES (?, ?, ?, 'TRANSACTION_REVERSAL', ?, 'USD', 'POSTED', ?)
+                """, (rev_entry_id, reversal_transaction_id, user_id, rev_desc, ts))
+
+                # 6. Invert lines: Original DEBIT becomes CREDIT, Original CREDIT becomes DEBIT
+                debit_count = 0
+                credit_count = 0
+                for idx, line in enumerate(lines, 1):
+                    inverted_type = 'CREDIT' if line['entry_type'] == 'DEBIT' else 'DEBIT'
+                    if inverted_type == 'DEBIT':
+                        debit_count += 1
+                        line_id = f"{rev_entry_id}_D{debit_count}"
+                    else:
+                        credit_count += 1
+                        line_id = f"{rev_entry_id}_C{credit_count}"
+
+                    conn.execute("""
+                        INSERT INTO journal_entry_lines (
+                            line_id, entry_id, account_number, entry_type, amount_cents, amount_usd, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, (line_id, rev_entry_id, line["account_number"], inverted_type, line["amount_cents"], line["amount_usd"], ts))
+
+                return {
+                    "success": True,
+                    "reversal_entry_id": rev_entry_id,
+                    "original_transaction_id": original_transaction_id,
+                    "reversal_transaction_id": reversal_transaction_id,
+                    "lines_reversed": len(lines),
+                    "status": "POSTED",
+                    "timestamp": ts
+                }
+        finally:
+            conn.close()

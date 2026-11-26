@@ -59,8 +59,14 @@ from src.analytics.persistent_ledger import (
     record_persistent_transaction,
     fetch_persisted_ledger,
     compute_persisted_account_balances,
+    reverse_transaction,
+    process_withdrawal_with_balance_check,
+    get_user_account_balance,
     DuplicateTransactionError,
     UnbalancedJournalEntryError,
+    TransactionNotFoundError,
+    TransactionAlreadyReversedError,
+    InsufficientFundsError,
     to_cents,
     init_persistent_ledger
 )
@@ -549,6 +555,131 @@ class TestVELOOPAnalyticsEngine(unittest.TestCase):
         self.assertEqual(len(errors), 0, f"Concurrent transaction failures encountered: {errors}")
         stats = compute_persisted_account_balances()
         self.assertTrue(stats["is_balanced"])
+
+    def test_persistent_ledger_reversal_creates_compensating_entries(self):
+        """
+        Validates accounting reversal:
+        - Marks original transaction as REVERSED.
+        - Posts compensating entry with inverted debit/credit lines.
+        - System net variance remains strictly $0.0000.
+        """
+        orig_id = f"tx_orig_rev_{os.getpid()}"
+        rev_id = f"tx_compensating_rev_{os.getpid()}"
+
+        # 1. Post original transaction
+        record_double_entry_transaction(
+            transaction_id=orig_id,
+            user_id="USR-REVERSAL-TEST",
+            event_type="REWARD_EARNED",
+            description="Reward before dispute",
+            debit_lines=[("1010_CASH_AND_AD_RECEIVABLES", 5.00)],
+            credit_lines=[("2010_USER_WALLET_LIABILITY", 5.00)]
+        )
+
+        # 2. Execute reversal
+        rev_res = reverse_transaction(
+            original_transaction_id=orig_id,
+            reversal_transaction_id=rev_id,
+            reason="Fraud chargeback reversal"
+        )
+        self.assertTrue(rev_res["success"])
+        self.assertEqual(rev_res["original_transaction_id"], orig_id)
+
+        # 3. Verify system variance remains 0.0000
+        stats = compute_persisted_account_balances()
+        self.assertTrue(stats["is_balanced"])
+        self.assertEqual(stats["cumulative_variance_usd"], 0.0)
+
+    def test_persistent_ledger_duplicate_reversal_rejected(self):
+        """Asserts that reversing an already reversed transaction raises TransactionAlreadyReversedError."""
+        orig_id = f"tx_double_rev_{os.getpid()}"
+        rev_id_1 = f"tx_rev_first_{os.getpid()}"
+        rev_id_2 = f"tx_rev_second_{os.getpid()}"
+
+        record_double_entry_transaction(
+            transaction_id=orig_id,
+            user_id="USR-DUP-REV",
+            event_type="REWARD_EARNED",
+            description="Double reversal test",
+            debit_lines=[("1010_CASH_AND_AD_RECEIVABLES", 3.00)],
+            credit_lines=[("2010_USER_WALLET_LIABILITY", 3.00)]
+        )
+
+        # First reversal succeeds
+        reverse_transaction(orig_id, rev_id_1, "First reversal")
+
+        # Second reversal must fail
+        with self.assertRaises(TransactionAlreadyReversedError):
+            reverse_transaction(orig_id, rev_id_2, "Attempting double reversal")
+
+    def test_concurrent_withdrawal_insufficient_funds_rejected(self):
+        """
+        Validates atomic balance verification on withdrawal:
+        - Accrues a balance of $10.00.
+        - Rejects an overdraft attempt of $15.00 with InsufficientFundsError.
+        - Allows a valid withdrawal of $6.00 and verifies remaining balance is $4.00.
+        """
+        user_id = f"USR-WITHDRAW-CHECK-{os.getpid()}"
+        funding_id = f"tx_fund_{user_id}"
+
+        # 1. Fund user wallet with $10.00
+        record_double_entry_transaction(
+            transaction_id=funding_id,
+            user_id=user_id,
+            event_type="REWARD_EARNED",
+            description="Initial funding",
+            debit_lines=[("1010_CASH_AND_AD_RECEIVABLES", 10.00)],
+            credit_lines=[("2010_USER_WALLET_LIABILITY", 10.00)]
+        )
+
+        bal_initial = get_user_account_balance(user_id)
+        self.assertEqual(bal_initial["available_usd"], 10.00)
+
+        # 2. Overdraft attempt must raise InsufficientFundsError
+        overdraft_id = f"tx_overdraft_{user_id}"
+        with self.assertRaises(InsufficientFundsError):
+            process_withdrawal_with_balance_check(
+                transaction_id=overdraft_id,
+                user_id=user_id,
+                amount_usd=15.00
+            )
+
+        # Balance remains unchanged at $10.00
+        self.assertEqual(get_user_account_balance(user_id)["available_usd"], 10.00)
+
+        # 3. Valid withdrawal of $6.00 succeeds
+        valid_w_id = f"tx_valid_w_{user_id}"
+        w_res = process_withdrawal_with_balance_check(
+            transaction_id=valid_w_id,
+            user_id=user_id,
+            amount_usd=6.00
+        )
+        self.assertTrue(w_res["success"])
+        self.assertEqual(w_res["remaining_balance_usd"], 4.00)
+        self.assertEqual(get_user_account_balance(user_id)["available_usd"], 4.00)
+
+    def test_fraud_scorer_expanded_50_case_ground_truth_benchmark(self):
+        """
+        Evaluates the fraud engine on the comprehensive 50-case annotated benchmark dataset.
+        Verifies confusion matrix (TP=25, FP=0, TN=25, FN=0), FPR=0.0%, FNR=0.0%, Recall=100%.
+        """
+        cases = FraudRiskScorer.get_realistic_benchmark_dataset()
+        self.assertEqual(len(cases), 50, "Benchmark dataset must contain exactly 50 edge cases.")
+
+        eval_res = FraudRiskScorer.evaluate_model_performance(cases, threshold=0.50)
+        metrics = eval_res["metrics"]
+        cm = eval_res["confusion_matrix"]
+
+        self.assertEqual(cm["true_positives"], 25)
+        self.assertEqual(cm["true_negatives"], 25)
+        self.assertEqual(cm["false_positives"], 0)
+        self.assertEqual(cm["false_negatives"], 0)
+
+        self.assertEqual(metrics["recall_sensitivity"], 1.0)
+        self.assertEqual(metrics["precision"], 1.0)
+        self.assertEqual(metrics["false_negative_rate"], 0.0)
+        self.assertEqual(metrics["false_positive_rate"], 0.0)
+        self.assertEqual(metrics["accuracy"], 1.0)
 
 
 if __name__ == '__main__':

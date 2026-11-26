@@ -85,13 +85,40 @@ To eliminate PII exposure while preserving full analytical utility, the followin
 
 ---
 
-### 5. Regulatory Compliance & Data Subject Rights
+### 5. Sensitive Device Data Handling & Fingerprinting Protocol
+
+> **Security & Privacy Note (Mentor Review Item 5):** Direct collection of persistent hardware identifiers (such as IMEI, MAC address, IMSI, Android ID, or Apple IDFA) poses severe privacy risks and violates Google Play and Apple App Store Developer policies. 
+
+#### Device Tokenization Architecture:
+1. **Zero Raw Storage Rule:** Under no circumstances are raw IMEI, MAC, or hardware serial numbers transmitted to or stored within the VELOOP analytics pipeline.
+2. **PBKDF2 Salted Device Fingerprinting:** Device identification is achieved via a client-generated or edge-computed synthetic hash:
+   $$\text{DeviceFingerprint} = \text{PBKDF2-HMAC-SHA256}(\text{RawID} \parallel \text{UserSalt}, \text{SecretPepper}, 100000)$$
+3. **Secret Key Management:** The cryptographic pepper is dynamically resolved from `VELOOP_HASHING_SECRET` via AWS KMS or HashiCorp Vault. Development environments emit an explicit `RuntimeWarning` if fallback test salts are detected.
+4. **Network Truncation:** Raw IPv4 and IPv6 addresses are truncated to `/24` and `/48` CIDR blocks respectively upon ingestion, and immediately translated into coarse ASN (Autonomous System Number) and GeoIP country codes (e.g., `Airtel AS55836`, `IN`).
+
+---
+
+### 6. Four-Tier Enterprise Data Retention Schedule
+
+To balance regulatory compliance (GDPR Art. 5(1)(e), DPDP Act 2023) with financial audit mandates, VELOOP establishes a strict 4-tier lifecycle schedule:
+
+| Retention Tier | Data Classification & Assets | Retention Window | Storage Medium & Policy | Purge / Anonymization Action |
+|:---|:---|:---|:---|:---|
+| **Tier 1: Hot Telemetry** | Raw streaming events, clickstream telemetry, tap logs | **30 Days** | Kafka / PubSub buffer & BigQuery streaming partition | Dropped automatically via partition TTL |
+| **Tier 2: Fraud & Risk Logs** | Device fingerprints, IP ASN histories, appeal tickets | **180 Days** | BigQuery Silver risk partition (Encrypted) | Anonymized to aggregate risk patterns |
+| **Tier 3: User PII & Identity** | Email hashes, phone tokens, KYC document metadata | **90 Days Post-Deactivation** | Postgres operational auth DB & Silver warehouse | Cryptographic erasure upon account closure |
+| **Tier 4: Financial Ledger** | `journal_entries`, `journal_entry_lines`, payout records | **7 Years (Statutory)** | Immutable SQLite/PostgreSQL double-entry ledger | Retained indefinitely for tax & audit compliance |
+
+---
+
+### 7. Regulatory Compliance & Data Subject Rights
 
 1. **Right to Erasure (GDPR Art. 17 / DPDP Erasure):**
    * When a user requests account deletion, a tombstone record is flagged in `dim_users` (`account_status = 'Deleted'`).
    * PII attributes in operational databases are permanently purged within 30 days.
    * Analytical transaction ledgers retain the synthetic `user_id` and financial amounts to maintain historical accounting balance sheets without retaining personal identities.
-2. **Data Retention Lifecycle:**
-   * Raw Bronze telemetry JSONs: 90 days retention in cold object storage, then archived.
-   * Silver event facts: 365 days retention for longitudinal trend analysis.
-   * Financial ledger facts: 7 years retention to comply with tax and statutory audit laws.
+2. **Pseudonymisation vs. Anonymisation (GDPR Recital 26 vs Art. 4(5)):**
+   * **Pseudonymised Data:** Reversible using the secret salt (`VELOOP_HASHING_SECRET`). Remains legally protected personal data and is subject to RBAC access controls.
+   * **Anonymised Data:** Irreversible aggregate metrics (e.g., DAU by country, average task duration by category). Exempt from data protection legislation.
+3. **Quarterly Cryptographic Key Rotation:**
+   * Secret peppers and salts are rotated every 90 days. Re-indexing of historical user tables is executed via batch dbt jobs using dual-key migration buffers.
