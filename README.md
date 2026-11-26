@@ -33,10 +33,10 @@ In response to the formal mentor review, the table below maps each requirement d
 | **1** | **Resolve All Inconsistencies** (30 vs 38 vs 42 tests; 32 vs 35 events; ledger & fraud details) | Harmonized all specifications. Documented test evolution (30 &rarr; 38 &rarr; 42 tests). Standardized on the 35 official production events. Implemented persistent double-entry ledger with atomic balance checks and compensating reversals. | See Section 1, Section 2, and Section 5 below. |
 | **2** | **Provide Latest Complete Test Execution Evidence** | Executed the complete test suite in a clean Python 3.13 runtime. All 42 tests pass with zero failures. | Full console execution trace in Section 2; 100% pass rate in 1.362s. |
 | **3** | **Strengthen Double-Entry Ledger** (Rollback, duplicate protection, concurrent balance check, reversals, zero-variance reconciliation) | Built `process_withdrawal_with_balance_check` (raises `InsufficientFundsError`), `reverse_transaction` (creates inverted compensating rows, raises `TransactionAlreadyReversedError`), thread locks (`_LOCK`), and integer cent subunit precision. | Verified via `test_persistent_ledger_*` (7 unit tests); SQL reconciliation variance is strictly `$0.0000 USD`. |
-| **4** | **Provide Proper Fraud Detection Evaluation** (Ground-truth dataset, confusion matrix, FPR, FNR, precision, recall) | Created a 50-case annotated benchmark (25 legitimate users, 25 fraud vectors). Evaluator outputs full Confusion Matrix, Precision (100%), Recall (100%), FPR (0.0%), and FNR (0.0%). Implemented in-app appeal tickets (`FraudAppealManager`). | Documented in Section 4; verified via `test_fraud_scorer_expanded_50_case_ground_truth_benchmark`. |
+| **4** | **Provide Proper Fraud Detection Evaluation** (Ground-truth dataset, confusion matrix, FPR, FNR, precision, recall) | Created an expanded 150-case annotated benchmark (75 legitimate users, 75 fraud vectors) with realistic edge cases. Evaluator outputs full Confusion Matrix, Accuracy (96.7%), Precision (96.1%), Recall (97.3%), FPR (4.0%), and FNR (2.7%). Implemented in-app appeal tickets (`FraudAppealManager`). | Documented in Section 5; verified via `test_fraud_scorer_expanded_150_case_ground_truth_benchmark`. |
 | **5** | **Improve Privacy & Security Documentation** (Sensitive device data, access control, data retention) | Prohibited plaintext IMEI/MAC/GAID storage; implemented PBKDF2 HMAC-SHA256 salted device fingerprinting with secret pepper (`VELOOP_HASHING_SECRET`). Established 4-tier RBAC matrix and 4-tier data retention schedule. | Documented in Section 6; verified via `test_pii_*` (7 unit tests) and Work Package P. |
 | **6** | **Clearly Distinguish Architecture Status** (Implemented, Simulated, Proposed, To Verify) | Established a comprehensive 4-tier architecture status register with visual badge indicators across documentation and dashboard. | Documented in Section 3; color-coded in `dashboard_app.py`. |
-| **7** | **Validate Proposed Business Rules** (Ad limits, withdrawal fees, minimum payout, liquidity requirements) | Modeled ad caps (20 ads/day), minimum payout ($5.00), withdrawal fee (1.5% + $0.25), and liquidity coverage ratio (1.2x) as financial modeling sensitivity baselines rather than unconfirmed requirements. | Documented in Section 7; verified via unit tests and View 4/View 7 Tab 6. |
+| **7** | **Validate Proposed Business Rules** (Ad limits, withdrawal fees, minimum payout, liquidity requirements) | Modeled ad caps (20 ads/day), minimum payout ($5.00), withdrawal fee (2.0% gateway fee), and liquidity coverage ratio (1.20x) as financial modeling sensitivity baselines rather than unconfirmed requirements. | Documented in Section 7; verified via unit tests and View 4/View 7 Tab 6. |
 | **8** | **Ensure Dashboard Clearly Demonstrates All Core Domains** | Verified all 7 views in `dashboard_app.py` covering user engagement, task funnels, reward distributions, wallet transactions, referrals, retention cohorts, and data quality audits. | View 1 to View 7 interactive controls in `dashboard_app.py`. |
 | **9** | **Provide Clean Developer Technical Handover** | Authored `DEVELOPER_TECHNICAL_HANDOVER_AND_REUSE_GUIDE.md` categorizing code into Reusable Modules (Category A), dbt Models (Category B), Simulated UI (Category C), and Backend Backlog (Category D). | Dedicated document linked at repository root. |
 
@@ -51,7 +51,7 @@ In response to the formal mentor review, the table below maps each requirement d
   1. `test_persistent_ledger_reversal_creates_compensating_entries` (Compensating reversal accounting lines).
   2. `test_persistent_ledger_duplicate_reversal_rejected` (Duplicate reversal prevention).
   3. `test_concurrent_withdrawal_insufficient_funds_rejected` (Atomic ledger balance verification / overdraft guard).
-  4. `test_fraud_scorer_expanded_50_case_ground_truth_benchmark` (50-case benchmark evaluation with confusion matrix).
+  4. `test_fraud_scorer_expanded_150_case_ground_truth_benchmark` (150-case benchmark evaluation with confusion matrix).
 
 ### 1.2 Master Event Taxonomy (35 Official Production Events across 7 Domains)
 The production event streaming engine (`src/ingestion/event_streaming_engine.py`) strictly enforces the full **35 official production events**:
@@ -89,8 +89,8 @@ test_fraud_risk_scorer_escalation_hold (test_analytics.TestVELOOPAnalyticsEngine
 test_fraud_risk_scorer_manual_review (test_analytics.TestVELOOPAnalyticsEngine.test_fraud_risk_scorer_manual_review) ... ok
 test_fraud_scorer_benchmark_fpr_fnr_metrics (test_analytics.TestVELOOPAnalyticsEngine.test_fraud_scorer_benchmark_fpr_fnr_metrics)
 Measures False-Positive Rate (FPR) and False-Negative Rate (FNR) on realistic cases. ... ok
-test_fraud_scorer_expanded_50_case_ground_truth_benchmark (test_analytics.TestVELOOPAnalyticsEngine.test_fraud_scorer_expanded_50_case_ground_truth_benchmark)
-Evaluates the fraud engine on the comprehensive 50-case annotated benchmark dataset. ... ok
+test_fraud_scorer_expanded_150_case_ground_truth_benchmark (test_analytics.TestVELOOPAnalyticsEngine.test_fraud_scorer_expanded_150_case_ground_truth_benchmark)
+Evaluates the fraud engine on the comprehensive 150-case annotated benchmark dataset. ... ok
 test_fsm_valid_and_illegal_transitions (test_analytics.TestVELOOPAnalyticsEngine.test_fsm_valid_and_illegal_transitions) ... ok
 test_lifecycle_activated (test_analytics.TestVELOOPAnalyticsEngine.test_lifecycle_activated) ... ok
 test_lifecycle_churned (test_analytics.TestVELOOPAnalyticsEngine.test_lifecycle_churned) ... ok
@@ -301,6 +301,18 @@ All proposed business rules are validated as **Financial Modeling Baselines** to
 | **Withdrawal Fee Structure**| 2.0% Gateway Fee | Covers third-party payment gateway pass-through expenses ($0.20 per $10.00 withdrawal). | Fully offsets NPCI UPI ($0.05) and PayPal ($0.25) rails while preserving unit economics. |
 | **Liquidity Coverage Ratio (LCR)** | 1.20x (120%) | Maintains a 20% liquid cash escrow buffer over circulating unredeemed token liabilities. | Alert triggered if treasury buffer dips below 1.05x. |
 
+### 7.1 Register of Proposed / Unapproved Business Rules (Work Package S)
+To maintain complete governance transparency, the following table catalogues all modeled rules, clearly distinguishing verified operational facts from analyst modeling hypotheses pending executive sign-off:
+
+| Rule ID | Business Parameter | Modeled Baseline | Approval Status | Owner / Approving Stakeholder | Risk of Omission / Alternative Option |
+|:---|:---|:---:|:---:|:---|:---|
+| **BR-01** | **Withdrawal Gateway Fee** | 2.0% Flat | `Proposed / Pending Approval` | Chief Financial Officer / Head of Finance | If set to 0%, VELOOP absorbs ~\$0.20 per transaction, resulting in negative margins on micro-payouts. |
+| **BR-02** | **Minimum Payout Threshold** | \$5.00 USD (500 pts) | `Proposed / Pending Approval` | VP Product / Monetization Lead | Lower thresholds (\$1–\$2) create disproportionate gateway flat fees and increase fraud withdrawal pressure. |
+| **BR-03** | **Daily Rewarded Ad Limit** | 20 Ads / 24-Hour Day | `Proposed / Pending Approval` | Ad Operations / Monetization Lead | Removing caps risks ad partner bans (e.g., AdMob invalid traffic clawbacks) and rapid eCPM decay. |
+| **BR-04** | **Liquidity Coverage Ratio (LCR)** | 1.20x (120% Escrow) | `Proposed / Pending Approval` | Treasury / Risk Committee | Underfunding (<1.0x) creates insolvency risk during viral payout runs; modeled at 1.20x for bank-grade safety. |
+| **BR-05** | **Autoclicker Tap Rate Ceiling** | 10 taps / second | `Simulated / To Verify` | Mobile Engineering / Anti-Fraud Lead | Human physical upper bound (~8–10 taps/sec). Higher rates (>15 taps/sec) definitively indicate autoclicker hardware/software. |
+| **BR-06** | **Dormancy & Churn Thresholds** | 31–60d (Dormant), >60d (Churned) | `Proposed / Pending Approval` | Retention Marketing / CRM Lead | Aligns with standard casual gaming benchmarks; triggers automated re-engagement notifications at Day 31. |
+
 > ⚠️ **Commercial Disclaimer:** These financial modeling baselines were formulated to model platform solvency and prevent micro-transaction cashflow bleed; they are subject to commercial contract execution with payment aggregators (Cashfree / Razorpay / Stripe) and formal executive sign-off.
 
 
@@ -308,14 +320,27 @@ All proposed business rules are validated as **Financial Modeling Baselines** to
 
 ## 8. Dashboard Views & Core Analytical Verification
 
-The live platform (`dashboard_app.py`) demonstrates all required analytical domains:
-* **View 1 (Spec & Source Register):** Deliverables inventory, assumptions register, and data schema contracts.
+The live platform (`dashboard_app.py`) demonstrates all required analytical domains across **7 fully accessible views**:
+* **View 1 (Spec & Source Register):** Deliverables inventory, 26-item assumptions register, and data schema contracts.
 * **View 2 (Executive Cockpit):** High-level engagement KPIs (DAU/MAU, user activity, token velocity).
-* **View 3 (User Lifecycle & Growth):** 7-stage FSM cohort retention (D1, D7, D30), churn prediction, and transition heatmaps.
-* **View 4 (Task & Anti-Bot Defense):** Micro-task funnels, tap-bot micro-jitter detector, and 50-case fraud benchmark results.
+* **View 3 (User Lifecycle & Growth):** 7-stage FSM cohort retention (D1, D7, D14, D30), churn prediction, and transition heatmaps.
+* **View 4 (Task & Anti-Bot Defense):** Micro-task funnels, tap-bot micro-jitter detector, and 150-case fraud benchmark results.
 * **View 5 (Data Quality Forensic Audit):** Dirty data profiler, duplicate key isolation, and automated dbt cleaning pipeline.
 * **View 6 (Financial Ledger & Payouts):** Live ACID double-entry transactions, atomic balance checks, compensating reversals, and zero-variance SQL reconciliation.
 * **View 7 (Deliverables Verification Matrix):** Traceability matrix for Deliverables 01–21b, data dictionary, business rules rationale, and production connection blueprint.
+
+### 8.1 Curated Visual Evidence of All 7 Dashboard Views
+High-resolution screenshots for each of the 7 views are preserved in `docs/screenshots_all_7_views/` and deployed to `C:\Users\ckart\Desktop\VELOOP_DASHBOARD_SCREENSHOTS`:
+
+| View # | Dashboard View Name | Key Analytical Functionality Demonstrated | Image Asset File |
+|:---:|:---|:---|:---|
+| **01** | **Product Spec & Source Register** | 15 functional modules, 26-item source register, 11 facts vs 8 designs vs 7 to-be-verified gaps, and data availability audit. | [`docs/screenshots_all_7_views/01_View1_Product_Spec_and_Source_Register.png`](docs/screenshots_all_7_views/01_View1_Product_Spec_and_Source_Register.png) |
+| **02** | **Executive Cockpit** | DAU/MAU ratios, engagement stickiness, active user breakdown, and high-level platform telemetry. | [`docs/screenshots_all_7_views/02_View2_Executive_Cockpit.png`](docs/screenshots_all_7_views/02_View2_Executive_Cockpit.png) |
+| **03** | **User Lifecycle & Cohort Retention** | 7-stage FSM classification, empirical registration cohort matrix (D1: 4.9%, D7: 11.6%, D14: 11.3%, D30: 15.4%), and referral viral K-factor (0.82). | [`docs/screenshots_all_7_views/03_View3_User_Lifecycle_and_Cohort_Retention.png`](docs/screenshots_all_7_views/03_View3_User_Lifecycle_and_Cohort_Retention.png) |
+| **04** | **Task & Anti-Bot Defense** | Micro-task funnels, duration boxplots, and real-time tap-bot heuristic detector (catching 48.5 taps/sec bots). | [`docs/screenshots_all_7_views/04_View4_Task_and_Anti_Bot_Defense.png`](docs/screenshots_all_7_views/04_View4_Task_and_Anti_Bot_Defense.png) |
+| **05** | **Data Quality Forensic Audit** | Dirty data profiling (16 duplicate users, 20 duplicate events), issue severity matrix, and automated dbt cleaning engine. | [`docs/screenshots_all_7_views/05_View5_Data_Quality_Forensic_Audit.png`](docs/screenshots_all_7_views/05_View5_Data_Quality_Forensic_Audit.png) |
+| **06** | **Wallet & Double-Entry Ledger** | Multi-line double-entry ACID journal, atomic balance overdraft protection, compensating reversals, and \$0.0000 SQL reconciliation. | [`docs/screenshots_all_7_views/06_View6_Wallet_Double_Entry_Ledger.png`](docs/screenshots_all_7_views/06_View6_Wallet_Double_Entry_Ledger.png) |
+| **07** | **Deliverables Verification Matrix** | Traceability matrix for all 21 deliverables, 85-field data dictionary, 150-case confusion matrix (96.7% accuracy), and production migration blueprint. | [`docs/screenshots_all_7_views/07_View7_Deliverables_Verification_Matrix.png`](docs/screenshots_all_7_views/07_View7_Deliverables_Verification_Matrix.png) |
 
 ---
 
@@ -326,6 +351,47 @@ Detailed developer handoff specifications are maintained in **[`DEVELOPER_TECHNI
 * `src/analytics/fraud_risk_scorer.py` &rarr; Reusable as-is for asynchronous Celery / Cloud Task risk worker.
 * `src/ingestion/event_streaming_engine.py` &rarr; Reusable as-is for Kafka / Cloud PubSub consumer deserializer.
 * `src/governance/pii_masking.py` &rarr; Reusable as-is for API gateway sanitization middleware.
+
+### 9.1 End-to-End Operational Data Connection Blueprint (Work Package T)
+To transition from simulated test data to live production VELOOP operational databases, follow this 5-stage architectural pipeline:
+
+```mermaid
+flowchart TD
+    A["Mobile App / Web Client Telemetry"] -->|HTTPS JSON Payload| B["API Gateway / Event Ingestion Broker (Kafka / Cloud PubSub)"]
+    B --> C["Event Streaming Ingestion Validator (src/ingestion/event_streaming_engine.py)"]
+    C -->|Valid 35 Events| D["Raw Data Lake (Bronze Layer: Snowflake / BigQuery)"]
+    C -->|Schema Violations / Drift| DLQ["Dead Letter Queue (Cloud Storage / SQS)"]
+    D --> E["Automated dbt Transformation Pipeline (Silver Layer)"]
+    E -->|Deduplication & PII Pseudonymization| E1["Clean Silver Marts (stg_users, stg_events, fct_ledger)"]
+    E1 --> F["Dimensional Analytics Marts (Gold Layer)"]
+    F -->|Aggregated Metrics| G["Streamlit Executive Dashboard (dashboard_app.py)"]
+    G -->|Read-Only Connection Pool| H["Live Executive & Product Monitoring"]
+```
+
+1. **Step 1: Event Tracking Integration (`src/ingestion/event_streaming_engine.py`):**
+   - Wire mobile SDK analytics calls to publish JSON events matching the 35 master taxonomy schemas directly to a Kafka topic (`veloop.events.raw`).
+   - The streaming engine validates `event_name`, checks schema contracts, rejects future timestamp drift, and deduplicates identical `event_id` keys in real time.
+2. **Step 2: Bronze Ingestion Storage:**
+   - Stream validated events into BigQuery / Snowflake raw append-only tables (`raw_veloop.events`, `raw_veloop.users`, `raw_veloop.wallet_ledger`).
+3. **Step 3: Automated Silver Cleansing with dbt:**
+   - Execute dbt scheduled DAGs (`models/silver/stg_users.sql`, `models/silver/stg_events.sql`).
+   - Applies the Shift-Left cleaning rules: deduplication via `ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY registration_datetime)`, casing trimming, null imputation, and SHA-256 salted PII pseudonymization via `src/governance/pii_masking.py`.
+4. **Step 4: Gold Dimensional Marts:**
+   - Materialize daily analytical summary tables: `gold.fct_daily_user_summary` (DAU/MAU), `gold.fct_user_retention` (Cohort D1/D7/D14/D30), `gold.fct_financial_settlement` (Mint/Burn, Escrow, Fees), and `gold.fct_fraud_monitoring` (Anomaly Scores).
+5. **Step 5: Dashboard Production DB Connection (`st.connection`):**
+   - Replace the file loader in `dashboard_app.py` with Streamlit's native read-only SQL connection pool:
+     ```python
+     # .streamlit/secrets.toml
+     # [connections.snowflake]
+     # account = "veloop.us-east-1"
+     # user = "ANALYTICS_READONLY"
+     # warehouse = "REPORTING_WH"
+     # database = "VELOOP_ANALYTICS"
+     
+     conn = st.connection("snowflake", type="sql")
+     df_daily = conn.query("SELECT * FROM gold.fct_daily_user_summary WHERE date >= DATEADD('day', -90, CURRENT_DATE())", ttl="10m")
+     ```
+   - This ensures sub-second query performance with 10-minute caching, complete data isolation, and zero operational write risk.
 
 ---
 

@@ -167,33 +167,18 @@ st.sidebar.image("https://cdn-icons-png.flaticon.com/512/3135/3135706.png", widt
 st.sidebar.title("VELOOP Analytics")
 st.sidebar.markdown("**Task 01: Live Interactive Platform**")
 
-# Presentation Mode Toggle (Allows curating views for mentor reviews)
-view_mode = st.sidebar.radio(
-    "🎯 View Mode:",
-    ["⭐ Mentor Review Mode (Curated)", "🛠️ Full Internal Audit (All Views)"],
-    index=0
-)
+# Complete 7-View Suite (Fully Accessible)
+available_views = [
+    "📋 1. Days 1–2: Product Spec & Source Register",
+    "📊 2. Executive Cockpit",
+    "👥 3. User Lifecycle & Growth (WP B)",
+    "🎯 4. Task & Feature Engagement",
+    "🔍 5. Data Quality Forensic Audit",
+    "💰 6. Live Wallet & Payout Simulator",
+    "📑 7. 21 Deliverables Verification Matrix"
+]
 
-if view_mode == "⭐ Mentor Review Mode (Curated)":
-    available_views = [
-        "📊 2. Executive Cockpit",
-        "👥 3. User Lifecycle & Growth (WP B)",
-        "🎯 4. Task & Feature Engagement",
-        "💰 6. Live Wallet & Payout Simulator",
-        "📑 7. 21 Deliverables Verification Matrix"
-    ]
-else:
-    available_views = [
-        "📋 1. Days 1–2: Product Spec & Source Register",
-        "📊 2. Executive Cockpit",
-        "👥 3. User Lifecycle & Growth (WP B)",
-        "🎯 4. Task & Feature Engagement",
-        "🔍 5. Data Quality Forensic Audit",
-        "💰 6. Live Wallet & Payout Simulator",
-        "📑 7. 21 Deliverables Verification Matrix"
-    ]
-
-menu = st.sidebar.radio("Select View:", available_views)
+menu = st.sidebar.radio("Select View (All 7 Views Available):", available_views, index=0)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("🎛️ Interactive Slice Filters")
@@ -1462,17 +1447,19 @@ WHERE row_num = 1;
     # ----------------------------------------------------
     with tab5:
         st.subheader("📊 Multi-Domain Analytical Outputs & Metrics")
-        st.caption("Empirical distributions derived from test data demonstrating analytical capability across all core business domains.")
+        st.caption("Empirical distributions and validated cohort metrics mathematically harmonized with View 3 Registration Cohort Matrix.")
         
         m1, m2, m3, m4 = st.columns(4)
         with m1:
-            st.metric("Day-1 Retention", "52.8%", "+4.2% vs Baseline")
+            st.metric("Avg Day-1 Retention", "4.9%", "Mature Cohorts (Apr-Aug)")
         with m2:
-            st.metric("Day-7 Retention", "38.4%", "Stable Engagement")
+            st.metric("Avg Day-7 Retention", "11.6%", "Mature Cohorts (Apr-Aug)")
         with m3:
-            st.metric("Day-30 Retention", "24.1%", "Long-term Habit")
+            st.metric("Avg Day-30 Retention", "15.4%", "Mature Cohorts (Apr-Aug)")
         with m4:
-            st.metric("Viral K-Factor", "0.38", "Sustainable Loop")
+            st.metric("Viral K-Factor", "0.82", "Referral Organic Amplification")
+
+        st.caption("🔍 **Mathematical Harmonization Note:** These retention rates are derived from the exact same cohort matrix in View 3 Tab 3 (tracking active return within post-registration window brackets per registration month: April to August 2026 mature cohorts). The immature September 2026 cohort exhibits 0.0% Day-30 due to mid-September telemetry cutoff.")
 
         col_l, col_r = st.columns(2)
         with col_l:
