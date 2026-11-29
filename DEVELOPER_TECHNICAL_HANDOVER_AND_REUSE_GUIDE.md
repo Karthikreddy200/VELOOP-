@@ -82,17 +82,84 @@ veloop_analytics_task01/
   2. `process_withdrawal_with_balance_check(...)`: Verifies user's net posted wallet balance (`Credits - Debits >= Requested`) before debiting `2010_USER_WALLET_LIABILITY` and crediting settlement accounts.
   3. `reverse_transaction(...)`: Posts immutable compensating entries with inverted debit/credit lines, marking the original transaction as `REVERSED` while guaranteeing `$0.0000` net variance.
   4. `compute_persisted_account_balances()`: Executes SQL reconciliation across all journal lines.
-* **Simulated Financial Policy Modeling Baseline:**
-  - Fee structure: 2.0% gateway pass-through fee ($0.20 per $10.00 withdrawal, net payout $9.80).
-  - Minimum payout floor: $5.00 USD.
-  - Liquidity Coverage Ratio (LCR): 1.20x liquid treasury reserves backing outstanding user token liabilities.
-  - *Disclaimer:* These parameters represent simulated unit economic baseline hypotheses rather than executive business requirements. They are subject to commercial aggregator agreements (Cashfree/Razorpay) and executive approval.
+* **Simulated Financial Policy Modeling Baseline (INR Currency Adaptation):**
+  - Primary Currency: **Indian Rupee (INR ₹)**; Integer Subunit: **Paise** (100 Paise = ₹1.00 INR).
+  - Exchange Baseline: 100 Reward Points = ₹1.00 INR (1 Point = 1 Paisa).
+  - Gateway Fee Structure: 2.0% gateway pass-through fee (e.g., ₹2.00 on ₹100.00 withdrawal, net payout ₹98.00 via UPI).
+  - Minimum Payout Floor: ₹50.00 INR (5,000 Points).
+  - Liquidity Coverage Ratio (LCR): 1.20x liquid treasury escrow backing outstanding user token liabilities.
+  - *Disclaimer & Status:* These parameters represent **Proposed Business Baselines** pending commercial aggregator contract sign-off (Cashfree / RazorpayX) and formal executive approval. They must not be treated as final company policy.
 * **Custom Exceptions to Catch:**
   - `DuplicateTransactionError`: Raised when duplicate `transaction_id` is passed (prevents silent replacement).
   - `UnbalancedJournalEntryError`: Raised if `Sum(Debits) != Sum(Credits)`.
   - `InsufficientFundsError`: Raised when withdrawal exceeds verified ledger balance.
   - `TransactionAlreadyReversedError`: Raised when attempting to reverse an already reversed transaction.
   - `TransactionNotFoundError`: Raised if original transaction ID does not exist in `journal_entries`.
+
+#### 4.1.1 Target Distributed Ledger Architecture for Multi-Region Production
+> ⚠️ **Architecture Classification Notice (Mentor Review Item 4):**  
+> The SQLite WAL implementation in `src/analytics/persistent_ledger.py` serves as a **single-node architectural reference prototype** for testing double-entry math, atomic balance assertions, and zero-variance SQL reconciliation. **It does not constitute a production distributed banking core.** For enterprise multi-region deployment, backend engineers must implement the target distributed architecture specified below:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Mobile App User
+    participant GW as API Gateway (Envoy)
+    participant WS as Wallet Service (FastAPI)
+    participant Redis as Redis Cluster (Locks & Idempotency)
+    participant DB as Aurora PostgreSQL (Primary Ledger)
+    participant PG as Payment Gateway (Cashfree / RazorpayX)
+    participant Kafka as Event Broker (Kafka)
+
+    User->>GW: POST /api/v1/withdrawals (with Idempotency-Key)
+    GW->>WS: Forward Payout Request
+    WS->>Redis: SETNX lock:wallet:{user_id} (5s TTL)
+    alt Lock Failed
+        WS-->>User: 429 Too Many Concurrent Requests
+    else Lock Acquired
+        WS->>Redis: GET idempotency:{idempotency_key}
+        alt Key Exists
+            WS-->>User: Return Cached Payout Status (Duplicate Protection)
+        else Key New
+            WS->>DB: BEGIN TRANSACTION (ISOLATION LEVEL SERIALIZABLE)
+            WS->>DB: SELECT current_balance FROM wallet WHERE user_id = :uid FOR UPDATE
+            alt Insufficient Funds
+                WS->>DB: ROLLBACK
+                WS-->>User: 400 Insufficient Funds
+            else Funds Available
+                WS->>DB: INSERT INTO journal_entries (status = 'ESCROW_HELD')
+                WS->>DB: INSERT INTO journal_entry_lines (DEBIT 2010_LIABILITY, CREDIT 2020_ESCROW)
+                WS->>DB: COMMIT TRANSACTION
+                WS->>Redis: SET idempotency:{idempotency_key} = 'ESCROW_HELD' (24h TTL)
+                WS->>PG: POST /payouts/v1/authorize (UPI / IMPS rail)
+                alt Gateway Synchronous Success
+                    WS->>DB: UPDATE journal_entries (status = 'DISPATCHED_TO_GATEWAY')
+                    WS->>Kafka: PUBLISH event: withdrawal_requested
+                    WS-->>User: 202 Accepted (Payout Processing)
+                else Gateway Timeout / Failure
+                    WS->>DB: SAGA ROLLBACK: INSERT compensating reversal lines
+                    WS->>Kafka: PUBLISH event: withdrawal_rejected
+                    WS-->>User: 502 Gateway Error (Funds Restored to Wallet)
+                end
+            end
+            WS->>Redis: DEL lock:wallet:{user_id}
+        end
+    end
+```
+
+##### 5 Core Architectural Requirements for Distributed Production Deployment:
+1. **Distributed Mutex Locking (Redis Redlock):**
+   - Acquire a distributed lock on `lock:wallet:{user_id}` before computing available balances to prevent race conditions during rapid concurrent withdrawal taps across multiple client instances.
+2. **Transaction Isolation (`SERIALIZABLE` or Snapshot Isolation with Row Locks):**
+   - Use `SELECT ... FOR UPDATE` on the user's liability row in PostgreSQL, preventing phantom reads and non-repeatable reads during atomic balance checks.
+3. **Strict Idempotency Key Pattern (RFC 7231):**
+   - Clients must send a unique `Idempotency-Key` header with every financial mutation.
+   - The key is cached in Redis with a 24-hour TTL. If a network retry occurs with the same key, the gateway returns the cached state instead of executing a duplicate withdrawal.
+4. **Saga Orchestration for Distributed Rollback:**
+   - External payment aggregators cannot participate in local relational database transactions.
+   - If the Cashfree / RazorpayX API times out or rejects the transfer, the orchestrator triggers an **Atomic Compensating Saga**, generating inverted credit/debit lines and marking the original ledger entry `REVERSED`.
+5. **Webhook Callback Cryptographic Verification:**
+   - Inbound gateway callbacks (`SETTLED`, `FAILED`, `REVERSED`) must verify `X-Webhook-Signature` using HMAC-SHA256 with the aggregator's shared secret before advancing ledger status from `DISPATCHED` to `SETTLED_COMPLETED`.
 
 ### 4.2 Fraud Risk Engine (`src/analytics/fraud_risk_scorer.py`)
 * **Purpose:** Multi-factor scoring engine evaluating clickstream micro-jitter, dynamic cellular IP dampening, device clustering, and velocity spikes.
@@ -112,6 +179,18 @@ veloop_analytics_task01/
   - Mandatory keys: `{"event_id", "user_id", "event_name", "event_timestamp", "payload", "idempotency_key"}`.
   - Drift tolerance: Past drift $\le 7$ days; future drift $\le 300$ seconds.
   - Deduplication: Sliding-window in-memory or Redis key buffer deduplicating on `idempotency_key`.
+
+#### 4.3.1 Complete Event Tracking Specifications & Critical Payload Contracts (Item 6)
+To satisfy the mentor's explicit requirement for complete event tracking specifications, the table below documents the contractual payloads for the 6 critical financial, monetization, and growth events:
+
+| Event Name | Triggering Mobile Action | Mandatory Payload Properties | Data Types & Formats | Business & Anti-Fraud Validation Rules |
+|:---|:---|:---|:---|:---|
+| **`wallet_balance_credited`** | User successfully earns points from task, streak, or quiz | `amount_points`, `inr_equivalent`, `source_type`, `source_id`, `idempotency_key`, `transaction_id`, `running_balance_paise` | `integer`, `float`, `string` (`enum: ad, task, streak, referral`), `string`, `string` (UUID), `string`, `integer` | • `amount_points > 0`.<br>• Source ID verified against completion log.<br>• Idempotency key strictly deduplicated within 24 hours. |
+| **`wallet_balance_debited`** | Withdrawal request validated and funds placed in escrow | `withdrawal_id`, `debited_points`, `inr_equivalent`, `payout_rail`, `escrow_transaction_id`, `remaining_balance_paise` | `string` (UUID), `integer`, `float`, `string` (`enum: UPI, IMPS, PAYTM`), `string`, `integer` | • Atomic balance check: `remaining_balance_paise >= 0`.<br>• Account status must be `Active`.<br>• User must not have pending AML holds. |
+| **`withdrawal_requested`** | User submits cashout request in app UI | `withdrawal_id`, `gross_inr`, `fee_inr`, `net_payout_inr`, `payout_rail`, `upi_id_masked`, `account_age_days`, `kyc_tier` | `string` (UUID), `float`, `float`, `float`, `string`, `string` (`regex: ^[a-z0-9_.]+@[a-z]+$`), `integer`, `string` | • `gross_inr >= 50.00` (Minimum Payout Floor).<br>• `fee_inr == round(gross_inr * 0.02, 2)`.<br>• `net_payout_inr == gross_inr - fee_inr`.<br>• Plaintext UPI IDs must be masked at API boundary. |
+| **`withdrawal_reversed`** | Gateway payout failed, timed out, or rejected by bank | `original_withdrawal_id`, `reversal_id`, `reversal_reason_code`, `restored_points`, `compensating_journal_id` | `string` (UUID), `string` (UUID), `string` (`enum: BANK_ACCOUNT_INVALID, UPI_VPA_FAILED, GATEWAY_TIMEOUT`), `integer`, `string` | • Original transaction marked `REVERSED`.<br>• Posts inverted credit/debit lines maintaining $0.0000 variance.<br>• Funds unlocked back to user wallet liability. |
+| **`ad_watch_completed`** | Rewarded video finishes full playback | `ad_network`, `ad_unit_id`, `duration_seconds`, `verified_ssv_token`, `ad_placement`, `reward_points_granted` | `string` (`enum: AdMob, Unity, AppLovin`), `string`, `float`, `string` (HMAC-SHA256), `string`, `integer` | • `duration_seconds >= 28.0` (Anti-Skip Guard).<br>• Server-Side Verification (SSV) cryptographic signature validated against ad network public key.<br>• Velocity cap: $\le 20$ ads per rolling 24-hour window. |
+| **`referral_milestone_unlocked`**| Referee completes first verified earning task | `referrer_id`, `referee_id`, `referee_signup_datetime`, `activation_task_id`, `reward_points_credited`, `anti_sybil_score` | `string` (UUID), `string` (UUID), `string` (ISO8601), `string`, `integer`, `float` | • Device fingerprint of referrer $\ne$ referee.<br>• Referee must have completed at least 1 verified task.<br>• Subnet check: Referrer and referee cannot share identical `/24` subnet on signup. |
 
 ### 4.4 Privacy & PII Governance (`src/governance/pii_masking.py`)
 * **Purpose:** GDPR Art. 32 and DPDP Act 2023 technical safeguards.

@@ -163,7 +163,11 @@ In strict accordance with the Review Day directive, user retention is calculated
 | **2026-07** | 198 | 10.1% (20) | 17.2% (34) | 15.7% (31) | 30.8% (61) | Peak engagement cohort (Gamification launch) |
 | **2026-08** | 192 | 6.8% (13) | 21.9% (42) | 25.0% (48) | 20.8% (40) | High mid-funnel loyalty (Daily streak adoption) |
 | **2026-09** | 91 | 12.1% (11) | 12.1% (11) | 1.1% (1) | 0.0% (0) | ⚠️ **Immature Cohort** (Telemetry ended mid-Sept) |
-| **Mature Baseline (Apr–Aug)** | **889** | **4.9%** | **11.6%** | **11.3%** | **15.4%** | Average long-term retention baseline |
+| **Mature Cohorts True Weighted Rate (Apr–Aug)** | **909** | **5.1% (46)** | **11.9% (108)** | **11.7% (106)** | **15.8% (144)** | **True weighted retention ($\sum \text{Users} / \sum N_0 = 909$)** |
+| *Mature Cohorts Unweighted Mean (Apr–Aug)* | *909* | *4.9%* | *11.6%* | *11.3%* | *15.4%* | *Simple arithmetic mean of cohort percentages* |
+| *All Cohorts Combined (Including Sept)* | *1,000* | *5.7% (57)* | *11.9% (119)* | *10.7% (107)* | *14.4% (144)* | *Combined rate across all 1,000 profiles (Sept D30=0%)* |
+
+> 📐 **Mathematical Harmonization Note (Mentor Review Item 2):** In response to the mentor's calculation audit, both **True Weighted Retention** ($\sum \text{Active Returnees} / \sum N_0$) and **Unweighted Arithmetic Means** are explicitly distinguished. Across mature cohorts ($N_0 = 909$), true weighted Day-7 retention is **11.9%** (108 / 909) and Day-30 retention is **15.8%** (144 / 909).
 
 ---
 
@@ -243,12 +247,24 @@ CREATE TABLE journal_entry_lines (
 
 ## 5. Fraud Detection Evaluation & 150-Case Ground-Truth Benchmark
 
-### 5.1 Benchmark Evaluation Metrics
-The fraud risk engine was evaluated against an annotated **150-case benchmark dataset** (`get_realistic_benchmark_dataset()`) designed with genuine operational edge cases:
+> ⚠️ **Simulated Benchmark Dataset Notice (Mentor Review Item 3):**  
+> The 150-case benchmark dataset is an annotated synthetic dataset created specifically for algorithmic stress-testing, edge-case evaluation, and architectural specification. **It must not be presented as actual historical VELOOP company production performance.**
+
+### 5.1 Standalone Exported Dataset & Reproducible Verification
+The complete 150-case dataset is exported as physical files in the repository:
+* **CSV Format:** [`data/fraud_150_case_benchmark_dataset.csv`](data/fraud_150_case_benchmark_dataset.csv)
+* **JSON Format:** [`data/fraud_150_case_benchmark_dataset.json`](data/fraud_150_case_benchmark_dataset.json)
+* **Standalone Evaluation Script:** Run directly to reproduce all metrics:
+  ```bash
+  python scripts/evaluate_fraud_benchmark.py
+  ```
+
+### 5.2 Benchmark Dataset Composition
+The benchmark comprises 150 annotated samples with ground-truth labels and feature attributes:
 * **75 Legitimate Cases:** Normal human tappers, mobile cellular users on dynamic IPs (Airtel AS55836, Jio AS45609), KYC-verified power earners, plus 3 non-trivial edge cases (rapid stylus tappers and commuter cell hops).
 * **75 Malicious Cases:** Autoclickers (<5ms zero jitter), Sybil multi-account device farms (5+ accounts per device), datacenter VPN proxies (AS9009), velocity abusers, plus 2 stealth evasive bots mimicking human micro-jitter.
 
-### 5.2 Confusion Matrix & Performance Metrics (Threshold = 0.50)
+### 5.3 Confusion Matrix & Performance Metrics (Threshold = 0.50)
 
 ```
                     Actual Positive (Fraud: 75)    Actual Negative (Legitimate: 75)
@@ -290,15 +306,15 @@ Predicted Negative             2 (FN)                         72 (TN)
 
 ---
 
-## 7. Business Rule Validation & Financial Modeling Sensitivity Matrix
+## 7. Business Rule Validation & Financial Modeling Sensitivity Matrix (Indian Rupee - INR ₹)
 
-All proposed business rules are validated as **Financial Modeling Baselines** to preserve unit economics:
+All proposed business rules are adapted to VELOOP's actual operational currency (**Indian Rupee - INR ₹**, where 100 Reward Points = ₹1.00 INR, subunit: Paise) and are validated as **Financial Modeling Baselines** to preserve platform unit economics:
 
-| Parameter / Rule | Modeling Baseline | Economic & Unit Economic Rationale | Sensitivity Impact / Bounds |
+| Parameter / Rule | Modeling Baseline (INR ₹) | Economic & Unit Economic Rationale | Sensitivity Impact / Bounds |
 |:---|:---:|:---|:---|
 | **Daily Ad Watch Cap** | 20 Ads / Day | Prevents ad-network bot flagging, banner fatigue, and eCPM margin decay. | Adjustable (10–30 ads) based on partner eCPM agreements. |
-| **Minimum Payout Floor** | $5.00 USD | Prevents micro-payout processing fee erosion (transaction fees exceeding payout margins). | Lowering to $2.00 increases fixed gateway fee overhead to 12.5%. |
-| **Withdrawal Fee Structure**| 2.0% Gateway Fee | Covers third-party payment gateway pass-through expenses ($0.20 per $10.00 withdrawal). | Fully offsets NPCI UPI ($0.05) and PayPal ($0.25) rails while preserving unit economics. |
+| **Minimum Payout Floor** | ₹50.00 INR (5,000 pts) | Prevents micro-payout processing fee erosion (transaction fees exceeding payout margins). | Lowering to ₹20.00 increases fixed gateway fee overhead to >10% per transaction. |
+| **Withdrawal Fee Structure**| 2.0% Gateway Fee | Covers third-party payment gateway pass-through expenses (₹1.00 on ₹50.00 payout). | Offsets NPCI UPI (₹0.50–₹1.00 flat) and IMPS/Paytm payout fees while preserving positive unit margins. |
 | **Liquidity Coverage Ratio (LCR)** | 1.20x (120%) | Maintains a 20% liquid cash escrow buffer over circulating unredeemed token liabilities. | Alert triggered if treasury buffer dips below 1.05x. |
 
 ### 7.1 Register of Proposed / Unapproved Business Rules (Work Package S)
@@ -306,14 +322,14 @@ To maintain complete governance transparency, the following table catalogues all
 
 | Rule ID | Business Parameter | Modeled Baseline | Approval Status | Owner / Approving Stakeholder | Risk of Omission / Alternative Option |
 |:---|:---|:---:|:---:|:---|:---|
-| **BR-01** | **Withdrawal Gateway Fee** | 2.0% Flat | `Proposed / Pending Approval` | Chief Financial Officer / Head of Finance | If set to 0%, VELOOP absorbs ~\$0.20 per transaction, resulting in negative margins on micro-payouts. |
-| **BR-02** | **Minimum Payout Threshold** | \$5.00 USD (500 pts) | `Proposed / Pending Approval` | VP Product / Monetization Lead | Lower thresholds (\$1–\$2) create disproportionate gateway flat fees and increase fraud withdrawal pressure. |
+| **BR-01** | **Withdrawal Gateway Fee** | 2.0% Flat | `Proposed / Pending Approval` | Chief Financial Officer / Head of Finance | If set to 0%, VELOOP absorbs ~₹1.00–₹2.00 per payout, resulting in negative margins on micro-payouts. |
+| **BR-02** | **Minimum Payout Threshold** | ₹50.00 INR (5,000 pts) | `Proposed / Pending Approval` | VP Product / Monetization Lead | Lower thresholds (₹10–₹20) create disproportionate gateway flat fees and increase fraud withdrawal pressure. |
 | **BR-03** | **Daily Rewarded Ad Limit** | 20 Ads / 24-Hour Day | `Proposed / Pending Approval` | Ad Operations / Monetization Lead | Removing caps risks ad partner bans (e.g., AdMob invalid traffic clawbacks) and rapid eCPM decay. |
 | **BR-04** | **Liquidity Coverage Ratio (LCR)** | 1.20x (120% Escrow) | `Proposed / Pending Approval` | Treasury / Risk Committee | Underfunding (<1.0x) creates insolvency risk during viral payout runs; modeled at 1.20x for bank-grade safety. |
 | **BR-05** | **Autoclicker Tap Rate Ceiling** | 10 taps / second | `Simulated / To Verify` | Mobile Engineering / Anti-Fraud Lead | Human physical upper bound (~8–10 taps/sec). Higher rates (>15 taps/sec) definitively indicate autoclicker hardware/software. |
 | **BR-06** | **Dormancy & Churn Thresholds** | 31–60d (Dormant), >60d (Churned) | `Proposed / Pending Approval` | Retention Marketing / CRM Lead | Aligns with standard casual gaming benchmarks; triggers automated re-engagement notifications at Day 31. |
 
-> ⚠️ **Commercial Disclaimer:** These financial modeling baselines were formulated to model platform solvency and prevent micro-transaction cashflow bleed; they are subject to commercial contract execution with payment aggregators (Cashfree / Razorpay / Stripe) and formal executive sign-off.
+> ⚠️ **Commercial Disclaimer:** These financial modeling baselines were formulated to model platform solvency and prevent micro-transaction cashflow bleed; they are subject to commercial contract execution with payment aggregators (Cashfree / RazorpayX / Paytm Payouts) and formal executive sign-off.
 
 
 ---
@@ -346,14 +362,14 @@ High-resolution screenshots for each of the 7 views are preserved in `docs/scree
 
 ## 9. Developer Handover & Module Reuse Guide
 
-Detailed developer handoff specifications are maintained in **[`DEVELOPER_TECHNICAL_HANDOVER_AND_REUSE_GUIDE.md`](DEVELOPER_TECHNICAL_HANDOVER_AND_REUSE_GUIDE.md)**:
-* `src/analytics/persistent_ledger.py` &rarr; Reusable as-is for backend wallet service microservices.
+Detailed developer handoff specifications are maintained in **[`DEVELOPER_TECHNICAL_HANDOVER_AND_REUSE_GUIDE.md`](DEVELOPER_TECHNICAL_HANDOVER_AND_REUSE_GUIDE.md)** and the standalone operational integration guide **[`VELOOP_OPERATIONAL_DATABASE_INTEGRATION_GUIDE.md`](VELOOP_OPERATIONAL_DATABASE_INTEGRATION_GUIDE.md)**:
+* `src/analytics/persistent_ledger.py` &rarr; Reusable as-is for backend wallet service microservices. Includes Section 4.1.1 Target Distributed Ledger Architecture (Redis Redlock, PostgreSQL `SERIALIZABLE` isolation, Idempotency-Key 24h TTL, Saga compensation orchestration for Cashfree/RazorpayX payouts).
 * `src/analytics/fraud_risk_scorer.py` &rarr; Reusable as-is for asynchronous Celery / Cloud Task risk worker.
-* `src/ingestion/event_streaming_engine.py` &rarr; Reusable as-is for Kafka / Cloud PubSub consumer deserializer.
-* `src/governance/pii_masking.py` &rarr; Reusable as-is for API gateway sanitization middleware.
+* `src/ingestion/event_streaming_engine.py` &rarr; Reusable as-is for Kafka / Cloud PubSub consumer deserializer with complete payload contracts (Section 4.3.1 for wallet credits, debits, withdrawals, reversals, ad verification SSV, and referral attribution).
+* `src/governance/pii_masking.py` &rarr; Reusable as-is for API gateway sanitization middleware (salted SHA-256 PII masking).
 
 ### 9.1 End-to-End Operational Data Connection Blueprint (Work Package T)
-To transition from simulated test data to live production VELOOP operational databases, follow this 5-stage architectural pipeline:
+For full engineering details on connecting VELOOP's production PostgreSQL/MySQL user, task, ad, referral, and wallet databases with Kafka, Debezium CDC, Snowflake/BigQuery, and dbt, refer to **[`VELOOP_OPERATIONAL_DATABASE_INTEGRATION_GUIDE.md`](VELOOP_OPERATIONAL_DATABASE_INTEGRATION_GUIDE.md)**. The high-level architecture pipeline is summarized below:
 
 ```mermaid
 flowchart TD

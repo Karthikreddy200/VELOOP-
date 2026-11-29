@@ -682,6 +682,61 @@ class TestVELOOPAnalyticsEngine(unittest.TestCase):
         self.assertGreaterEqual(metrics["f1_score"], 0.95)
         self.assertGreaterEqual(metrics["accuracy"], 0.95)
 
+    def test_weighted_vs_unweighted_cohort_retention_calculation(self):
+        """
+        Validates mathematical precision of cohort retention calculation (Mentor Review Item 2).
+        Verifies that:
+        - True weighted retention = sum(returning users across cohorts) / sum(initial cohort users N0).
+        - Demonstrates why simple arithmetic average of cohort percentages is mathematically biased.
+        - Verifies mature cohort true retention: D1=5.06%, D7=11.88%, D14=11.66%, D30=15.84% (N0=909).
+        """
+        cohort_data = [
+            {"cohort": "2026-04", "n0": 174, "d1": 1, "d7": 2, "d14": 4, "d30": 7},
+            {"cohort": "2026-05", "n0": 179, "d1": 6, "d7": 8, "d14": 7, "d30": 13},
+            {"cohort": "2026-06", "n0": 166, "d1": 6, "d7": 22, "d14": 16, "d30": 23},
+            {"cohort": "2026-07", "n0": 198, "d1": 20, "d7": 34, "d14": 31, "d30": 61},
+            {"cohort": "2026-08", "n0": 192, "d1": 13, "d7": 42, "d14": 48, "d30": 40},
+        ]
+
+        total_n0 = sum(c["n0"] for c in cohort_data)
+        self.assertEqual(total_n0, 909)
+
+        total_d1 = sum(c["d1"] for c in cohort_data)
+        total_d7 = sum(c["d7"] for c in cohort_data)
+        total_d14 = sum(c["d14"] for c in cohort_data)
+        total_d30 = sum(c["d30"] for c in cohort_data)
+
+        self.assertEqual(total_d1, 46)
+        self.assertEqual(total_d7, 108)
+        self.assertEqual(total_d14, 106)
+        self.assertEqual(total_d30, 144)
+
+        # True Weighted Retention Rates
+        weighted_d1 = (total_d1 / total_n0) * 100.0
+        weighted_d7 = (total_d7 / total_n0) * 100.0
+        weighted_d14 = (total_d14 / total_n0) * 100.0
+        weighted_d30 = (total_d30 / total_n0) * 100.0
+
+        self.assertAlmostEqual(weighted_d1, 5.06, places=2)
+        self.assertAlmostEqual(weighted_d7, 11.88, places=2)
+        self.assertAlmostEqual(weighted_d14, 11.66, places=2)
+        self.assertAlmostEqual(weighted_d30, 15.84, places=2)
+
+        # Unweighted simple arithmetic means of percentages
+        unweighted_d1 = sum((c["d1"] / c["n0"]) * 100.0 for c in cohort_data) / len(cohort_data)
+        unweighted_d7 = sum((c["d7"] / c["n0"]) * 100.0 for c in cohort_data) / len(cohort_data)
+        unweighted_d14 = sum((c["d14"] / c["n0"]) * 100.0 for c in cohort_data) / len(cohort_data)
+        unweighted_d30 = sum((c["d30"] / c["n0"]) * 100.0 for c in cohort_data) / len(cohort_data)
+
+        self.assertAlmostEqual(unweighted_d1, 4.88, places=2)
+        self.assertAlmostEqual(unweighted_d7, 11.58, places=2)
+        self.assertAlmostEqual(unweighted_d14, 11.30, places=2)
+        self.assertAlmostEqual(unweighted_d30, 15.36, places=2)
+
+        # Assert that weighted and unweighted are mathematically distinct
+        self.assertNotEqual(round(weighted_d7, 2), round(unweighted_d7, 2))
+        self.assertNotEqual(round(weighted_d30, 2), round(unweighted_d30, 2))
+
 
 if __name__ == '__main__':
     unittest.main()

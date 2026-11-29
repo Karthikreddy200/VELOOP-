@@ -589,23 +589,33 @@ elif menu == "👥 3. User Lifecycle & Growth (WP B)":
             })
         df_cohort_matrix = pd.DataFrame(cohort_table_rows)
         
-        # Mature cohort averages (April - August 2026, excluding immature Sept cohort for D30)
+        # Mature cohort metrics (April - August 2026, excluding immature Sept cohort for D30)
         mature_df = df_cohort_matrix[df_cohort_matrix['Registration Cohort'] != '2026-09']
-        avg_d1 = mature_df['Day 1 Ret (%)'].mean()
-        avg_d7 = mature_df['Day 7 Ret (%)'].mean()
-        avg_d14 = mature_df['Day 14 Ret (%)'].mean()
-        avg_d30 = mature_df['Day 30 Ret (%)'].mean()
+        tot_mature_n0 = mature_df['Cohort Size (N₀)'].sum()
+        
+        # True weighted cohort retention rates (Sum of Active Returnees / Sum of Cohort N0)
+        weighted_d1 = (mature_df['D1 Users'].sum() / tot_mature_n0) * 100
+        weighted_d7 = (mature_df['D7 Users'].sum() / tot_mature_n0) * 100
+        weighted_d14 = (mature_df['D14 Users'].sum() / tot_mature_n0) * 100
+        weighted_d30 = (mature_df['D30 Users'].sum() / tot_mature_n0) * 100
+
+        # Unweighted arithmetic means across cohorts
+        unweighted_d1 = mature_df['Day 1 Ret (%)'].mean()
+        unweighted_d7 = mature_df['Day 7 Ret (%)'].mean()
+        unweighted_d14 = mature_df['Day 14 Ret (%)'].mean()
+        unweighted_d30 = mature_df['Day 30 Ret (%)'].mean()
         
         rc1, rc2, rc3, rc4 = st.columns(4)
         with rc1:
-            st.metric("Avg Day-1 Retention", f"{avg_d1:.1f}%", "Next-Day Activation")
+            st.metric("Weighted Day-1 Retention", f"{weighted_d1:.1f}%", f"{mature_df['D1 Users'].sum()} / {tot_mature_n0} users")
         with rc2:
-            st.metric("Avg Day-7 Retention", f"{avg_d7:.1f}%", "Habit Formation")
+            st.metric("Weighted Day-7 Retention", f"{weighted_d7:.1f}%", f"{mature_df['D7 Users'].sum()} / {tot_mature_n0} users")
         with rc3:
-            st.metric("Avg Day-14 Retention", f"{avg_d14:.1f}%", "Mid-Funnel Baseline")
+            st.metric("Weighted Day-14 Retention", f"{weighted_d14:.1f}%", f"{mature_df['D14 Users'].sum()} / {tot_mature_n0} users")
         with rc4:
-            st.metric("Avg Day-30 Retention", f"{avg_d30:.1f}%", "Mature Cohorts (Apr-Aug)")
+            st.metric("Weighted Day-30 Retention", f"{weighted_d30:.1f}%", f"{mature_df['D30 Users'].sum()} / {tot_mature_n0} users")
             
+        st.caption(f"📐 **Mathematical Methodology Note (Mentor Review Item 2):** Metrics above reflect **True Weighted Retention** ($\sum \text{{Active Users}} / \sum N_0 = 909$ mature cohort users). For reference, unweighted arithmetic means across cohorts are: D1: {unweighted_d1:.1f}%, D7: {unweighted_d7:.1f}%, D14: {unweighted_d14:.1f}%, D30: {unweighted_d30:.1f}%.")
         st.markdown("---")
         st.subheader("1. Registration Cohort Performance Matrix")
         st.dataframe(df_cohort_matrix[['Registration Cohort', 'Cohort Size (N₀)', 'Day 1 Ret (%)', 'Day 7 Ret (%)', 'Day 14 Ret (%)', 'Day 30 Ret (%)', 'D1 Users', 'D7 Users', 'D14 Users', 'D30 Users']], use_container_width=True, hide_index=True)
@@ -992,8 +1002,10 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
     st.markdown('<div class="main-header">Double-Entry Financial Ledger & Withdrawal Engine</div>', unsafe_allow_html=True)
     st.markdown('<div class="sub-header">Validated implementation of Work Package D: double-entry bookkeeping, withdrawal rules, and escrow state transitions.</div>', unsafe_allow_html=True)
     
-    st.info("💡 **Production Ledger Architecture:** All balance mutations follow strict double-entry accounting (`fact_wallet_transactions`). Zero balance mutations occur without an atomic debit/credit pair and immutable transaction ID.")
+    st.info("💡 **Production Ledger Architecture:** All balance mutations follow strict double-entry accounting (`fact_wallet_transactions`). Zero balance mutations occur without an atomic debit/credit pair and immutable transaction ID. **Currency Base:** Primary domestic currency is **Indian Rupee (INR ₹)** with integer Paise subunits (100 Points = ₹1.00 INR), with USD ($) conversion equivalents shown for international modeling.")
     
+    st.warning("⚠️ **Proposed Business Rules Disclaimer (Mentor Review Item 5):** Minimum payout floor (₹50.00 INR), gateway fee (2.0%), daily ad caps, and liquidity coverage ratio are **analyst proposed modeling baselines** pending formal merchant contract execution with payment aggregators (Cashfree / RazorpayX) and executive committee approval.")
+
     col1, col2 = st.columns([1, 1])
     
     with col1:
@@ -1004,25 +1016,26 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
         
         user_status = user_row.get('account_status', 'Active')
         current_xp = int(user_row.get('xp_balance', 100))
-        avail_usd = round(current_xp / 100.0, 2)
+        avail_inr = round(current_xp / 100.0, 2)
+        avail_usd = round(avail_inr / 83.0, 2)
         
         st.markdown(f"""
-        **User Status:** `{user_status}` | **Current Balance:** `{current_xp} XP` (`${avail_usd:.2f} USD`)
+        **User Status:** `{user_status}` | **Current Balance:** `{current_xp} Points` (`₹{avail_inr:.2f} INR` ≈ `${avail_usd:.2f} USD`)
         """)
         
         earn_activity = st.selectbox("Select Rewarded Task:", [
-            "Watch 30s Partner Ad (+50 XP / $0.50)",
-            "Complete High-Value Survey (+200 XP / $2.00)",
-            "Claim Day-7 Daily Streak Bonus (+100 XP / $1.00)",
-            "Referral Activation Reward (+500 XP / $5.00)"
+            "Watch 30s Partner Ad (+50 Points / ₹0.50 INR)",
+            "Complete High-Value Survey (+200 Points / ₹2.00 INR)",
+            "Claim Day-7 Daily Streak Bonus (+100 Points / ₹1.00 INR)",
+            "Referral Activation Reward (+500 Points / ₹5.00 INR)"
         ])
         
-        earn_amount = 50 if "50 XP" in earn_activity else (200 if "200 XP" in earn_activity else (500 if "500 XP" in earn_activity else 100))
+        earn_amount = 50 if "50 Points" in earn_activity else (200 if "200 Points" in earn_activity else (500 if "500 Points" in earn_activity else 100))
         
         if st.button("💰 Commit Credit to Financial Ledger"):
             import time
             new_xp = current_xp + earn_amount
-            new_usd = round(new_xp / 100.0, 2)
+            new_inr = round(new_xp / 100.0, 2)
             tx_id = f"tx_cred_{abs(hash(selected_user)) % 10000}_{int(time.time()*1000) % 100000}"
             
             # Persist atomically as true multi-line double entry to SQLite
@@ -1036,7 +1049,7 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                     credit_lines=[("2010_USER_WALLET_LIABILITY", earn_amount / 100.0)]
                 )
                 
-                st.success(f"✅ **Multi-Line Double-Entry Committed to SQLite!** User balance updated to {new_xp} XP (${new_usd:.2f})")
+                st.success(f"✅ **Multi-Line Double-Entry Committed to SQLite!** User balance updated to {new_xp} Points (₹{new_inr:.2f} INR)")
                 
                 st.markdown("#### Double-Entry Accounting Journal Entry (`journal_entries` & `journal_entry_lines`)")
                 st.json({
@@ -1044,12 +1057,12 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                     "transaction_id": tx_id,
                     "user_id": selected_user,
                     "event_type": "REWARD_EARNED",
-                    "currency_unit": "USD",
-                    "total_amount_usd": ledger_res["total_amount_usd"],
-                    "total_amount_cents": ledger_res["total_amount_cents"],
-                    "debit_lines": [{"account": "1010_CASH_AND_AD_RECEIVABLES", "amount_usd": ledger_res["total_amount_usd"]}],
-                    "credit_lines": [{"account": "2010_USER_WALLET_LIABILITY", "amount_usd": ledger_res["total_amount_usd"]}],
-                    "sql_verified_variance_cents": 0,
+                    "currency_unit": "INR (Paise)",
+                    "total_amount_inr": f"₹{ledger_res['total_amount_usd']:.2f}",
+                    "total_amount_paise": ledger_res["total_amount_cents"],
+                    "debit_lines": [{"account": "1010_CASH_AND_AD_RECEIVABLES", "amount_inr": f"₹{ledger_res['total_amount_usd']:.2f}"}],
+                    "credit_lines": [{"account": "2010_USER_WALLET_LIABILITY", "amount_inr": f"₹{ledger_res['total_amount_usd']:.2f}"}],
+                    "sql_verified_variance_paise": 0,
                     "status": "POSTED"
                 })
             except DuplicateTransactionError as de:
@@ -1057,12 +1070,12 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
             
     with col2:
         st.subheader("2. Cash-Out Withdrawal Engine")
-        withdraw_amount = st.number_input("Requested Payout Amount ($ USD):", min_value=1.0, max_value=100.0, value=10.0, step=1.0)
+        withdraw_amount_inr = st.number_input("Requested Payout Amount (₹ INR):", min_value=10.0, max_value=2000.0, value=100.0, step=10.0)
         payout_method = st.selectbox("Payout Gateway Rail:", [
-            "UPI Instant Transfer (NPCI Rail)",
-            "PayPal Payouts REST API",
-            "Bank Transfer (ACH / NEFT)",
-            "Crypto USDT (TRC-20 Network)"
+            "UPI Instant Transfer (NPCI - Cashfree / RazorpayX)",
+            "IMPS / NEFT Direct Bank Transfer",
+            "Paytm Wallet Payout API",
+            "Amazon Pay Gift Voucher"
         ])
         
         st.markdown("#### Automated Withdrawal Validation Checks:")
@@ -1072,15 +1085,15 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
         rule1_color = "🟢" if is_active else "🔴"
         st.markdown(f"{rule1_color} **Rule 1: Account Status Active** — User is `{user_status}`")
         
-        # Rule 2: Minimum withdrawal threshold ($5.00)
-        meets_min = withdraw_amount >= 5.0
+        # Rule 2: Minimum withdrawal threshold (₹50.00 INR / $0.60 USD)
+        meets_min = withdraw_amount_inr >= 50.0
         rule2_color = "🟢" if meets_min else "🔴"
-        st.markdown(f"{rule2_color} **Rule 2: Minimum Payout Threshold** — Minimum is `$5.00` (Requested: `${withdraw_amount:.2f}`)")
+        st.markdown(f"{rule2_color} **Rule 2: Minimum Payout Threshold** — Minimum is `₹50.00 INR` (Requested: `₹{withdraw_amount_inr:.2f}`) [Proposed Baseline]")
         
         # Rule 3: Sufficient balance check
-        has_balance = avail_usd >= withdraw_amount
+        has_balance = avail_inr >= withdraw_amount_inr
         rule3_color = "🟢" if has_balance else "🔴"
-        st.markdown(f"{rule3_color} **Rule 3: Sufficient Available Funds** — Available: `${avail_usd:.2f}` vs Requested: `${withdraw_amount:.2f}`")
+        st.markdown(f"{rule3_color} **Rule 3: Sufficient Available Funds** — Available: `₹{avail_inr:.2f}` vs Requested: `₹{withdraw_amount_inr:.2f}`")
         
         can_withdraw = is_active and meets_min and has_balance
         
@@ -1089,9 +1102,9 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                 st.error("❌ **Withdrawal Rejected by Financial Risk Engine!** Please review the failed validation rules above.")
             else:
                 import time
-                fee = round(withdraw_amount * 0.02, 2)  # 2% gateway processing fee
-                net_payout = round(withdraw_amount - fee, 2)
-                debited_xp = int(withdraw_amount * 100)
+                fee_inr = round(withdraw_amount_inr * 0.02, 2)  # 2% gateway processing fee
+                net_payout_inr = round(withdraw_amount_inr - fee_inr, 2)
+                debited_xp = int(withdraw_amount_inr * 100)
                 remaining_xp = current_xp - debited_xp
                 wd_id = f"wd_audit_{abs(hash(selected_user)) % 90000 + 10000}_{int(time.time()*1000) % 100000}"
                 
@@ -1100,34 +1113,39 @@ elif menu == "💰 6. Live Wallet & Payout Simulator":
                     wd_res = process_withdrawal_with_balance_check(
                         transaction_id=wd_id,
                         user_id=selected_user,
-                        amount_usd=withdraw_amount,
+                        amount_usd=withdraw_amount_inr,
                         payout_rail=payout_method,
-                        fee_usd=fee,
+                        fee_usd=fee_inr,
                         description=f"Withdrawal via {payout_method}"
                     )
                     
                     st.warning("🔄 **Step 1:** State `REQUESTED` → Balance placed into Escrow Hold.")
-                    st.info("🔄 **Step 2:** State `DISPATCHED_TO_GATEWAY` → Handshake with payment rail.")
-                    st.success(f"✅ **Step 3:** State `SETTLED_COMPLETED` → Dispatched ${net_payout:.2f} via {payout_method} (Fee: ${fee:.2f})")
+                    st.info("🔄 **Step 2:** State `DISPATCHED_TO_GATEWAY` → Handshake with NPCI UPI rail.")
+                    st.success(f"✅ **Step 3:** State `SETTLED_COMPLETED` → Dispatched ₹{net_payout_inr:.2f} via {payout_method} (Fee: ₹{fee_inr:.2f})")
                     
                     st.markdown("#### Audited Withdrawal Record (`journal_entry_lines`)")
                     st.json({
                         "entry_id": wd_res["entry_id"],
                         "withdrawal_id": wd_id,
                         "user_id": selected_user,
-                        "requested_usd": withdraw_amount,
-                        "net_payout_disbursed": net_payout,
-                        "gateway_fee_usd": fee,
+                        "currency": "INR",
+                        "requested_inr": f"₹{withdraw_amount_inr:.2f}",
+                        "net_payout_disbursed": f"₹{net_payout_inr:.2f}",
+                        "gateway_fee_inr": f"₹{fee_inr:.2f}",
                         "payout_rail": payout_method,
-                        "debit_lines": [{"account": "2010_USER_WALLET_LIABILITY", "amount_usd": f"{withdraw_amount:.2f}"}],
+                        "debit_lines": [{"account": "2010_USER_WALLET_LIABILITY", "amount_inr": f"₹{withdraw_amount_inr:.2f}"}],
                         "credit_lines": [
-                            {"account": "1020_PAYMENT_GATEWAY_SETTLEMENT", "amount_usd": f"{net_payout:.2f}"},
-                            {"account": "4010_GATEWAY_FEE_MARGIN", "amount_usd": f"{fee:.2f}"}
+                            {"account": "1020_PAYMENT_GATEWAY_SETTLEMENT", "amount_inr": f"₹{net_payout_inr:.2f}"},
+                            {"account": "4010_GATEWAY_FEE_MARGIN", "amount_inr": f"₹{fee_inr:.2f}"}
                         ],
-                        "sql_verified_variance_cents": 0,
+                        "sql_verified_variance_paise": 0,
                         "persistence": "COMMITTED_SQLITE_ACID",
                         "status": "SETTLED_COMPLETED"
                     })
+                except InsufficientFundsError as ife:
+                    st.error(f"❌ **Overdraft Rejected by Ledger:** {ife}. User cannot withdraw more than their net posted ledger balance.")
+                except DuplicateTransactionError as de:
+                    st.error(f"❌ **Duplicate Withdrawal Rejected:** {de}")
                 except InsufficientFundsError as ife:
                     st.error(f"❌ **Overdraft Rejected by Ledger:** {ife}. User cannot withdraw more than their net posted ledger balance.")
                 except DuplicateTransactionError as de:
@@ -1451,15 +1469,15 @@ WHERE row_num = 1;
         
         m1, m2, m3, m4 = st.columns(4)
         with m1:
-            st.metric("Avg Day-1 Retention", "4.9%", "Mature Cohorts (Apr-Aug)")
+            st.metric("Weighted Day-1 Retention", "5.1%", "46 / 909 users (Mature)")
         with m2:
-            st.metric("Avg Day-7 Retention", "11.6%", "Mature Cohorts (Apr-Aug)")
+            st.metric("Weighted Day-7 Retention", "11.9%", "108 / 909 users (Mature)")
         with m3:
-            st.metric("Avg Day-30 Retention", "15.4%", "Mature Cohorts (Apr-Aug)")
+            st.metric("Weighted Day-30 Retention", "15.8%", "144 / 909 users (Mature)")
         with m4:
             st.metric("Viral K-Factor", "0.82", "Referral Organic Amplification")
 
-        st.caption("🔍 **Mathematical Harmonization Note:** These retention rates are derived from the exact same cohort matrix in View 3 Tab 3 (tracking active return within post-registration window brackets per registration month: April to August 2026 mature cohorts). The immature September 2026 cohort exhibits 0.0% Day-30 due to mid-September telemetry cutoff.")
+        st.caption("🔍 **Mathematical Harmonization Note (Mentor Review Item 2):** Metrics above reflect **True Weighted Retention** ($\sum \text{Active Users} / \sum N_0 = 909$ mature cohort users across April–August 2026: D1: 5.06%, D7: 11.88%, D14: 11.66%, D30: 15.84%). For reference, unweighted arithmetic means across cohorts are: D1: 4.9%, D7: 11.6%, D14: 11.3%, D30: 15.4%. Across all 1,000 users (including immature Sept cohort where D30=0% due to mid-Sept cutoff), combined rates are: D1: 5.7%, D7: 11.9%, D14: 10.7%, D30: 14.4%.")
 
         col_l, col_r = st.columns(2)
         with col_l:
@@ -1567,11 +1585,28 @@ WHERE row_num = 1;
             }), hide_index=True)
         with col_cm2:
             st.markdown("""
-            * **Production Realism Note (Mentor Review Item 4):** Rather than claiming an artificial '100% accuracy', this 150-case benchmark incorporates realistic grey-area edge cases (fast tablet stylus tappers, cellular tower handovers, and evasive stealth bots).
+            * **Production Realism Note (Mentor Review Item 3):** Rather than claiming an artificial '100% accuracy', this 150-case benchmark incorporates realistic grey-area edge cases (fast tablet stylus tappers, cellular tower handovers, and evasive stealth bots).
+            * **Simulated Disclaimer:** This dataset is created for algorithmic evaluation and architectural validation. It is **not actual historical VELOOP production performance**.
             * **Progressive Friction Philosophy:** The 3 False Positives (4.0%) trigger a lightweight Step-Up Challenge (SMS OTP) rather than a disruptive ban, ensuring legitimate users retain access.
             * **Multi-Layer Defense:** The 2 False Negatives (2.7%) are stopped downstream by device fingerprinting and velocity rate limits before payout settlement.
             * **Human Recourse:** Any flagged transaction automatically triggers an in-app review ticket (`FraudAppealManager`).
             """)
+
+        st.markdown("---")
+        st.subheader("📋 Actual 150-Case Ground-Truth Benchmark Dataset (Exported to `data/`)")
+        csv_bench_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "fraud_150_case_benchmark_dataset.csv")
+        if os.path.exists(csv_bench_path):
+            df_bench_csv = pd.read_csv(csv_bench_path)
+            st.dataframe(df_bench_csv, use_container_width=True)
+            with open(csv_bench_path, "rb") as f_csv:
+                st.download_button(
+                    label="📥 Download Full 150-Case Benchmark Dataset (.CSV)",
+                    data=f_csv,
+                    file_name="veloop_fraud_150_case_benchmark_dataset.csv",
+                    mime="text/csv"
+                )
+        else:
+            st.info("Run `python scripts/evaluate_fraud_benchmark.py` to regenerate CSV export.")
 
     # ----------------------------------------------------
     # TAB 8: PRODUCTION DB CONNECTION & BLUEPRINT

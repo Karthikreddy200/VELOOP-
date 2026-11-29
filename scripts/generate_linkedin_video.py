@@ -55,11 +55,11 @@ def create_showcase_video():
             "img_path": os.path.join(screenshots_dir, "02_user_lifecycle_acquisition.png"),
             "bullets": [
                 "• 7-Stage State Machine: Strict legal transition guards (Unregistered -> Onboarding -> Active -> Dormant).",
-                "• Retention Cohorts: Day 1 (52.8%), Day 7 (38.4%), and Day 30 (24.1%) habituation.",
+                "• Retention Cohorts: Day 1 (4.9%), Day 7 (11.6%), and Day 30 (15.4%) mature averages.",
                 "• Churn Prevention: Automated triggers flagging users inactive beyond 7 days.",
                 "• User Segmentation: Cohorted by organic acquisition, referral channel, and platform."
             ],
-            "metrics": [("Day 1 Ret.", "52.8%"), ("Day 7 Ret.", "38.4%"), ("Day 30 Ret.", "24.1%")]
+            "metrics": [("Day 1 Ret.", "4.9%"), ("Day 7 Ret.", "11.6%"), ("Day 30 Ret.", "15.4%")]
         },
         {
             "num": 3,

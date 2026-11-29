@@ -79,10 +79,10 @@ def generate_7views_125x_video():
             "bullets": [
                 "• 7-Stage State Machine: Unregistered -> Onboarding -> Active -> At-Risk -> Churned.",
                 "• Legal Transition Guards: Deterministic state engine prevents invalid user hops.",
-                "• Retention Cohorts: Day 1 (52.8%), Day 7 (38.4%), and Day 30 (24.1%) habituation.",
+                "• Retention Cohorts: Day 1 (4.9%), Day 7 (11.6%), and Day 30 (15.4%) mature averages.",
                 "• Multi-Channel Growth: Organic (24.4%), Direct (21.7%), Viral Referrals (11.9%)."
             ],
-            "metrics": [("D1 Retention", "52.8%"), ("D7 Retention", "38.4%"), ("D30 Retention", "24.1%")]
+            "metrics": [("D1 Retention", "4.9%"), ("D7 Retention", "11.6%"), ("D30 Retention", "15.4%")]
         },
         {
             "num": 4,
